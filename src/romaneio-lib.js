@@ -35,6 +35,9 @@ function detectarEndereco(linhas, cab, usadas) {
 export function mapear(linhas) {
   const cab = Object.keys(linhas[0] || {}), usadas = new Set(), m = {};
   for (const [k, rx] of COL) { const c = cab.find((x) => !usadas.has(x) && rx.test(norm(x))); if (c) { m[k] = c; usadas.add(c); } }
+  // a J&T põe o endereço numa coluna chamada "Complemento" (às vezes só "Centro" ou o nome do local, sem "Rua"):
+  // se o cabeçalho for esse, vale mesmo quando o conteúdo não parece um logradouro
+  if (!m.endereco) { const c = cab.find((x) => !usadas.has(x) && /complemento/.test(norm(x))); if (c) { m.endereco = c; usadas.add(c); } }
   if (!m.endereco) { const c = detectarEndereco(linhas, cab, usadas); if (c) { m.endereco = c; m.enderecoPorConteudo = true; } }
   return m;
 }
@@ -91,8 +94,10 @@ export function analisar(linhas, S, empresaId, data) {
   const info = new Map();   // paradaId -> pacotes dela que aparecem na planilha, com o entregador e a situação de lá
   let repetidos = 0, entreguesPlat = 0, jaExistiam = 0;
   for (const l of linhas) {
-    const cod = String(l[m.codigo] ?? '').trim(), end = String(l[m.endereco] ?? '').trim();
-    if (!cod || !end) continue;
+    const cod = String(l[m.codigo] ?? '').trim();
+    if (!cod) continue;
+    const endBruto = String(l[m.endereco] ?? '').trim();
+    const end = endBruto || `Endereço não informado · ${cod}`;   // não perde o pacote: cada um vira uma parada própria
     const nomeEnt = m.entregador ? String(l[m.entregador] ?? '').trim() : '';
     const mo = nomeEnt ? porNome.get(chaveNome(nomeEnt)) : null;
     if (nomeEnt && !mo) faltam.set(chaveNome(nomeEnt), limparNome(nomeEnt));
