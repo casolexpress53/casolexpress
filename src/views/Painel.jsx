@@ -10,14 +10,14 @@ import { avisosPeriodo, textoAvisos } from '../relatorios.js';
 
 export default function Painel({ ir }) {
   const S = useStore();
-  const per = useFiltroPeriodo((() => { try { const v = localStorage.getItem('casol_per'); return v && v !== 'datas' && v !== 'tudo' ? v : 'mes'; } catch { return 'mes'; } })(), { tudo: false });
+  const per = useFiltroPeriodo((() => { try { const v = localStorage.getItem('casol_per'); return v && v !== 'datas' && v !== 'tudo' && v !== 'mespick' ? v : 'mes'; } catch { return 'mes'; } })(), { tudo: false });
   const [emp, setEmp] = useState('');
   const [mot, setMot] = useState('');
 
   const h = hoje();
   const nf = useNotasNovas();
   const P = useMemo(() => per.P, [per.P.ini, per.P.fim]); // eslint-disable-line react-hooks/exhaustive-deps
-  useMemo(() => { try { if (per.chave !== 'datas') localStorage.setItem('casol_per', per.chave); } catch { /* ok */ } }, [per.chave]);
+  useMemo(() => { try { if (per.chave !== 'datas' && per.chave !== 'mespick') localStorage.setItem('casol_per', per.chave); } catch { /* ok */ } }, [per.chave]);
   const f = { empresaId: emp, motoristaId: mot };
   const M = useMemo(() => metricas(S, { ...P, ...f }), [S, P, emp, mot]);
   const A = useMemo(() => metricas(S, { ...P.ant, ...f }), [S, P, emp, mot]);
@@ -119,7 +119,14 @@ export default function Painel({ ir }) {
             <div className="k-l">Precisa de você</div>
             {abertas.length || semMotorista ? (<>
               <div className="k-v" style={{ fontSize: 28 }}>{abertas.length ? `${abertas.length} acerto(s) para aprovar` : `${num(semMotorista)} paradas sem motorista`}</div>
-              <p className="k-s">{abertas.length ? `Total a pagar ${brl(abertas.reduce((t, a) => t + a.liquido, 0))}.` : 'Distribua por cidade para o motorista ver no celular.'}</p>
+              <p className="k-s">{abertas.length ? `Total a pagar ${brl(abertas.reduce((t, a) => t + a.liquido, 0))}, somando todas as quinzenas ainda não aprovadas.` : 'Distribua por cidade para o motorista ver no celular.'}</p>
+              {abertas.length > 0 && (() => {
+                const por = new Map(); for (const a of abertas) { const e = por.get(a.q.ini) || { q: a.q, n: 0, t: 0 }; e.n++; e.t += a.liquido; por.set(a.q.ini, e); }
+                return (<div className="list small" style={{ marginTop: 10 }}>{[...por.values()].sort((x, y) => y.q.ini.localeCompare(x.q.ini)).slice(0, 6).map((e) => (
+                  <button key={e.q.ini} className="item" style={{ width: '100%', background: 'none', border: 0, cursor: 'pointer', textAlign: 'left', color: 'inherit' }} onClick={() => { try { sessionStorage.setItem('casol_comissao_q', e.q.ini); } catch { /* sem storage */ } ir('comissao'); }}>
+                    <span>{dataBR(e.q.ini).slice(0, 5)} a {dataBR(e.q.fim).slice(0, 5)} · {e.n} motorista(s)</span><b>{brl(e.t)}</b>
+                  </button>))}</div>);
+              })()}
               <button className="btn dark" style={{ marginTop: 14 }} onClick={() => ir(abertas.length ? 'comissao' : 'romaneio')}><Icon n="arrow" size={18} /> {abertas.length ? 'Ver comissões' : 'Distribuir rotas'}</button>
             </>) : <div className="k-v" style={{ fontSize: 26 }}>Tudo em dia</div>}
           </div>

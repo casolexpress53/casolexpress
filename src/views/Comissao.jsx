@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { acertoQuinzena, addDias, brl, centavos, dataBR, hoje, metricas, num, quinzena, quinzenaAnterior, quinzenaSeguinte } from '../lib.js';
+import { acertoQuinzena, addDias, janelaMes, mesAnteriorYM, MESES, brl, centavos, dataBR, hoje, metricas, num, quinzena, quinzenaAnterior, quinzenaSeguinte } from '../lib.js';
 import { gerarPdf } from '../pdf.js';
 import { act, souDono, useStore } from '../store.js';
 import { Chips, Icon, Money, Vazio } from '../ui.jsx';
@@ -22,13 +22,15 @@ function Desconto({ onAdd }) {
 
 export default function Comissao() {
   const S = useStore();
-  const [qNav, setQ] = useState(() => quinzena(hoje()));
-  const [livre, setLivre] = useState(false);
+  const [qNav, setQ] = useState(() => { try { const i = sessionStorage.getItem('casol_comissao_q'); if (i) { sessionStorage.removeItem('casol_comissao_q'); return quinzena(i); } } catch { /* sem storage */ } return quinzena(hoje()); });
+  const [modo, setModo] = useState('q');                     // 'q' quinzena (aprova) | 'm' mês | 'l' datas (só consulta)
+  const [mesSel, setMesSel] = useState(() => hoje().slice(0, 7));
+  const livre = modo !== 'q';
   const [de, setDe] = useState('');
   const [ate, setAte] = useState('');
   const [aberto, setAberto] = useState('');
   const h = hoje();
-  const q = useMemo(() => (livre ? { ini: de || qNav.ini, fim: ate || h, livre: true } : qNav), [livre, de, ate, qNav, h]);   // período livre: só consulta (não aprova)
+  const q = useMemo(() => (modo === 'm' ? { ...janelaMes(mesSel), livre: true } : livre ? { ini: de || qNav.ini, fim: ate || h, livre: true } : qNav), [modo, mesSel, livre, de, ate, qNav, h]);   // período livre: só consulta (não aprova)
 
   const carreg = useMemo(() => carregadosPor(S, q.ini, q.fim), [S, q]);
   const acertos = useMemo(() => ordenarAcertos(S.motoristas.map((m) => acertoQuinzena(S, m, q)).filter((a) => a.bruto > 0 || a.reg || (carreg.get(a.motorista.id) || 0) > 0), carreg), [S, q, carreg]);   // quem teve pacotes aparece sempre, mesmo com valor R$ 0,00
@@ -79,9 +81,15 @@ export default function Comissao() {
     <div className="stack">
       <div className="grid g2">
         <div className="card">
-          <div className="row between"><div className="k-l">{livre ? 'Período livre (consulta)' : 'Quinzena'}</div>
-            <Chips opcoes={[['q', 'Quinzena'], ['l', 'Escolher datas']]} valor={livre ? 'l' : 'q'} onChange={(v) => setLivre(v === 'l')} /></div>
-          {livre ? (
+          <div className="row between"><div className="k-l">{modo === 'm' ? 'Mês (consulta)' : livre ? 'Período livre (consulta)' : 'Quinzena'}</div>
+            <Chips opcoes={[['q', 'Quinzena'], ['m', 'Mês'], ['l', 'Escolher datas']]} valor={modo} onChange={setModo} /></div>
+          {modo === 'm' ? (
+            <div className="row" style={{ margin: '8px 0', gap: 8 }}>
+              <button className="btn icon" onClick={() => setMesSel(mesAnteriorYM(mesSel))} aria-label="Mês anterior"><Icon n="left" /></button>
+              <b style={{ font: 'italic 800 22px var(--f1)' }}>{MESES[Number(mesSel.slice(5)) - 1]} {mesSel.slice(0, 4)}</b>
+              <button className="btn icon" onClick={() => setMesSel(mesAnteriorYM(mesSel, 1))} aria-label="Próximo mês" disabled={mesSel >= h.slice(0, 7)}><Icon n="right" /></button>
+            </div>
+          ) : livre ? (
             <div className="row" style={{ margin: '8px 0', gap: 10, flexWrap: 'wrap' }}>
               <label className="f">De<input className="inp" type="date" value={de || q.ini} max={ate || undefined} onChange={(e) => setDe(e.target.value)} /></label>
               <label className="f">Até<input className="inp" type="date" value={ate || q.fim} min={de || undefined} onChange={(e) => setAte(e.target.value)} /></label>
@@ -91,6 +99,10 @@ export default function Comissao() {
             <b style={{ font: 'italic 800 24px var(--f1)' }}>{dataBR(q.ini)} a {dataBR(q.fim)}</b>
             <button className="btn icon" onClick={() => setQ(quinzenaSeguinte(qNav))} aria-label="Próxima quinzena" disabled={qNav.fim >= addDias(h, 15)}><Icon n="right" /></button>
           </div>)}
+          {modo === 'm' && (() => {
+            const parts = [['1ª quinzena', janelaMes(mesSel, 'q1')], ['2ª quinzena', janelaMes(mesSel, 'q2')]].map(([n, x]) => { const l = acertosDe(S, x); return { n, x, liq: l.reduce((t, a) => t + a.liquido, 0), pago: l.filter((a) => a.aprovado).reduce((t, a) => t + a.liquido, 0) }; });
+            return <div className="list small">{parts.map((p) => <div className="item" key={p.n}><span><b>{p.n}</b> · {dataBR(p.x.ini).slice(0, 5)} a {dataBR(p.x.fim).slice(0, 5)}<br /><span className="muted">pago {brl(p.pago)} · a pagar {brl(p.liq - p.pago)}</span></span><b>{brl(p.liq)}</b></div>)}</div>;
+          })()}
           {livre && <p className="small muted">Só consulta: para aprovar e lançar no caixa, volte para a quinzena.</p>}
           <div className="k-v">{brl(totalLiq)}</div><div className="k-s">total líquido de todos os motoristas</div>
         </div>

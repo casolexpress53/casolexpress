@@ -89,7 +89,11 @@ export default function Caixa({ ir }) {
         <div className="card">
           <H2>Comissões a pagar</H2>
           <p className="sub">O que as entregas já geraram para os motoristas e ainda não saiu do caixa.</p>
-          <div className="k-v">{brl(totalAb)}</div><div className="k-s">{abertas.length} acerto(s) em aberto</div>
+          <div className="k-v">{brl(totalAb)}</div><div className="k-s">{abertas.length} acerto(s) em aberto, de todas as quinzenas ainda não aprovadas</div>
+          {abertas.length > 0 && (() => {
+            const por = new Map(); for (const a of abertas) { const e = por.get(a.q.ini) || { q: a.q, n: 0, t: 0 }; e.n++; e.t += a.liquido; por.set(a.q.ini, e); }
+            return <div className="list small" style={{ marginTop: 8 }}>{[...por.values()].sort((x, y) => y.q.ini.localeCompare(x.q.ini)).slice(0, 6).map((e) => <div className="item" key={e.q.ini}><span>{dataBR(e.q.ini).slice(0, 5)} a {dataBR(e.q.fim).slice(0, 5)} · {e.n} motorista(s)</span><b>{brl(e.t)}</b></div>)}</div>;
+          })()}
           <button className="btn" style={{ marginTop: 12 }} onClick={() => ir('comissao')}>Aprovar e pagar em Comissão</button>
         </div>
       </div>

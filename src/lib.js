@@ -73,6 +73,13 @@ export function quinzena(ref) {
   const nm = new Date(y, m + 1, 1);
   return { ini: iso(new Date(y, m, C2 + 1)), fim: iso(new Date(y, m + 1, Math.min(FECH.c1, diasNoMes(nm.getFullYear(), nm.getMonth())))) };
 }
+/* Janela de um mês de fechamento (YYYY-MM): as duas quinzenas, seguindo os dias de fechamento de Ajustes.
+   parte: 'mes' (inteiro), 'q1' (1ª quinzena) ou 'q2' (2ª). */
+export function janelaMes(ym, parte = 'mes') {
+  const q1 = quinzena(`${ym}-01`), q2 = quinzena(addDias(q1.fim, 1));
+  return parte === 'q1' ? q1 : parte === 'q2' ? q2 : { ini: q1.ini, fim: q2.fim };
+}
+export const mesAnteriorYM = (ym, n = -1) => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
 export const quinzenaAnterior = (q) => quinzena(addDias(q.ini, -1));
 export const quinzenaSeguinte = (q) => quinzena(addDias(q.fim, 1));
 const anterior = (ini, fim) => { const n = diasEntre(ini, fim) + 1; return { ini: addDias(ini, -n), fim: addDias(ini, -1) }; };
