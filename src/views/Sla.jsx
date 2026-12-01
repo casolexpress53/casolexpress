@@ -116,6 +116,7 @@ function Reporte({ ir }) {
         <div className="card"><div className="k-l">🚨 Fora do prazo</div><div className="k-v" style={tot.fora ? { color: 'var(--bad)' } : undefined}>{num(tot.fora)}</div></div>
         <div className="card"><div className="k-l">🎯 Meta do dia{regraG ? ` (${regraG.metaPct ?? 95}% até ${regraG.hora})` : ''}</div><div className="k-v">{regraG ? num(pont.ab) : '—'}</div><div className="k-s">{regraG ? `dia(s) abaixo da meta${pont.desc > 0 ? ` · − ${brl(pont.desc)}` : ''}` : 'regra desligada'}</div></div>
       </div>
+      {linhas.length > 0 && S.motoristas.some((m) => !linhas.find((l) => l.motoristaId === m.id)) && <p className="small muted">Sem pacotes neste período (aparecem zerados nos PDFs): {S.motoristas.filter((m) => !linhas.find((l) => l.motoristaId === m.id)).map((m) => m.nome + (m.ativo === false ? ' (desligado)' : '')).join(', ')}.</p>}
       {!linhas.length ? <Vazio titulo="Nada carregado" texto="Importe o relatório da plataforma em Romaneio para ver o reporte deste período." /> : (
         <div className="tbl-wrap"><table className="tbl">
           <thead><tr><th>Turno</th><th>Carregamento</th><th>1ª entrega</th><th>Última</th><th>Motorista</th><th className="r">Carregados</th><th className="r">✅ Entregue</th><th className="r">⚠️ Vence hoje</th><th className="r">🕒 No prazo</th><th className="r">🚨 Fora do prazo</th><th className="r">Performance</th><th className="r">🎯 Dias abaixo da meta</th><th className="r">Desconto</th><th>Cidade</th><th>Tempo de entrega</th><th>Dia carregado</th></tr></thead>

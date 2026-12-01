@@ -5,7 +5,7 @@ import { act, souDono, useStore } from '../store.js';
 import { Chips, Icon, Money, Vazio } from '../ui.jsx';
 import AtrasoDias from '../components/AtrasoDias.jsx';
 import { COLUNAS_DESCONTO, linhasDescontos } from '../relatorio-meta.js';
-import { acertosDe, avisosPeriodo, situacaoAcerto, textoAvisos } from '../relatorios.js';
+import { acertosDe, avisosPeriodo, carregadosPor, grupoAcerto, ordenarAcertos, situacaoAcerto, textoAvisos } from '../relatorios.js';
 import { H2 } from '../components/Recolher.jsx';
 
 function Desconto({ onAdd }) {
@@ -30,7 +30,8 @@ export default function Comissao() {
   const h = hoje();
   const q = useMemo(() => (livre ? { ini: de || qNav.ini, fim: ate || h, livre: true } : qNav), [livre, de, ate, qNav, h]);   // período livre: só consulta (não aprova)
 
-  const acertos = useMemo(() => S.motoristas.map((m) => acertoQuinzena(S, m, q)).filter((a) => a.bruto > 0 || a.reg), [S, q]);
+  const carreg = useMemo(() => carregadosPor(S, q.ini, q.fim), [S, q]);
+  const acertos = useMemo(() => ordenarAcertos(S.motoristas.map((m) => acertoQuinzena(S, m, q)).filter((a) => a.bruto > 0 || a.reg || (carreg.get(a.motorista.id) || 0) > 0), carreg), [S, q, carreg]);   // quem teve pacotes aparece sempre, mesmo com valor R$ 0,00
   const totalLiq = acertos.reduce((t, a) => t + a.liquido, 0);
   const aPagar = acertos.filter((a) => !a.aprovado);
   const falta = aPagar.reduce((t, a) => t + a.liquido, 0);
@@ -45,7 +46,7 @@ export default function Comissao() {
   const soma = (lista, f) => lista.reduce((t, a) => t + f(a), 0);
   const resumoDe = (lista) => [['Motoristas no relatório', num(lista.length)], ['Total bruto', brl(soma(lista, (a) => a.bruto))], ['Descontos da meta do dia', brl(soma(lista, (a) => a.descAtraso || 0))], ['Outros descontos', brl(soma(lista, (a) => Math.max((a.totalDesc || 0) - (a.descAtraso || 0), 0)))], ['Total líquido', brl(soma(lista, (a) => a.liquido))], ['Já pago', brl(soma(lista.filter((a) => a.aprovado), (a) => a.liquido))], ['Falta pagar', brl(soma(lista.filter((a) => !a.aprovado), (a) => a.liquido))]];
   const NOTA = 'Bruto = pacotes entregues × valor por pacote (ou salário fixo proporcional). Desconto da meta do dia = performance do dia abaixo da meta até o horário de corte: valor em todos os pacotes do dia. Líquido = bruto − descontos.';
-  const pdfQuinzena = () => gerarPdf({ titulo: 'Fechamento da quinzena', subtitulo: `${dataBR(q.ini)} a ${dataBR(q.fim)}`, colunas, linhas: linhasPdf(todos), resumo: resumoDe(todos), arquivo: `fechamento-quinzena-${q.ini}.pdf`, nota: [textoAvisos(avisos), NOTA].filter(Boolean).join('\n\n') });
+  const pdfQuinzena = () => gerarPdf({ titulo: 'Fechamento da quinzena', subtitulo: `${dataBR(q.ini)} a ${dataBR(q.fim)}`, colunas, linhas: linhasPdf(ordenarAcertos(todos, carreg)), resumo: resumoDe(todos), arquivo: `fechamento-quinzena-${q.ini}.pdf`, nota: [textoAvisos(avisos), NOTA].filter(Boolean).join('\n\n') });
   const pdfDescontos = (motoristas, titulo, arquivo) => {
     const r = linhasDescontos(S, motoristas, q.ini, q.fim);
     return gerarPdf({ titulo, subtitulo: `${dataBR(q.ini)} a ${dataBR(q.fim)}`, colunas: COLUNAS_DESCONTO, linhas: r.linhas, arquivo, resumo: [['Motoristas no relatório', num(motoristas.length)], ['Dias analisados', num(r.dias)], ['Dias abaixo da meta', num(r.abaixo)], ['Total descontado', brl(r.total)]], nota: [textoAvisos(avisos), 'Meta do dia = pacotes entregues até o horário de corte ÷ pacotes carregados no dia. Abaixo da meta: desconto em todos os pacotes do dia. Dias isentos não descontam.'].filter(Boolean).join('\n\n') });
@@ -65,11 +66,12 @@ export default function Comissao() {
       const a = acertoQuinzena(S, m, q1), b = acertoQuinzena(S, m, q2);
       return { motorista: m, pacotes: a.pacotes + b.pacotes, bruto: a.bruto + b.bruto, descAtraso: (a.descAtraso || 0) + (b.descAtraso || 0), totalDesc: a.totalDesc + b.totalDesc, liquido: a.liquido + b.liquido, parcial: a.parcial || b.parcial, reg: a.reg || b.reg, aprovado: (a.liquido === 0 || a.aprovado) && (b.liquido === 0 || b.aprovado) };
     });
+    juntos.sort((x, y) => y.liquido - x.liquido || x.motorista.nome.localeCompare(y.motorista.nome));
     const avMes = avisosPeriodo(S, q1.ini, q2.fim, { acertos: [...acertosDe(S, q1), ...acertosDe(S, q2)] });
     return gerarPdf({ titulo: 'Fechamento do mês', subtitulo: `${dataBR(q1.ini)} a ${dataBR(q2.fim)}`, colunas, linhas: linhasPdf(juntos), resumo: resumoDe(juntos), arquivo: `fechamento-mes-${q1.ini.slice(0, 7)}.pdf`, nota: [textoAvisos(avMes), NOTA].filter(Boolean).join('\n\n') });
   };
   const [quem, setQuem] = useState('');
-  const semMov = todos.filter((a) => !(a.bruto > 0 || a.reg));
+  const semMov = todos.filter((a) => !(a.bruto > 0 || a.reg || (carreg.get(a.motorista.id) || 0) > 0));
 
   if (!S.paradas.length && !S.motoristas.some((m) => m.tipo === 'fixo')) return <div className="card"><Vazio titulo="Sem comissões ainda" texto="As comissões aparecem quando houver entregas baixadas pelos motoristas." /></div>;
 
@@ -146,7 +148,7 @@ export default function Comissao() {
                 <div key={m.id}>
                   <button className="item" style={{ width: '100%', background: 'none', border: 0, cursor: 'pointer', textAlign: 'left' }} onClick={() => setAberto(ab ? '' : m.id)} aria-expanded={ab}>
                     <span><b>{m.nome}</b>{m.desligadoEm && <span className="tag" style={{ marginLeft: 8 }}>Desligado em {dataBR(m.desligadoEm)} · acerto final</span>}<br /><span className="muted small">{m.tipo === 'fixo' ? 'Salário fixo (metade)' : `${num(a.pacotes)} pacote(s)`}</span></span>
-                    <span className="row"><b>{brl(a.liquido)}</b>{a.pacotesDepois > 0 && <span className="tag bad">+{num(a.pacotesDepois)} após aprovar</span>}<span className={`tag ${a.aprovado ? 'ok' : 'warn'}`}>{a.aprovado ? 'Aprovado' : 'Aberto'}</span><Icon n="down" size={18} /></span>
+                    <span className="row"><b>{brl(a.liquido)}</b>{grupoAcerto(a, carreg.get(m.id) || 0) === 0 && a.bruto <= 0 && !(a.pacotesDepois > 0) && <span className="tag bad">Sem valor por pacote</span>}{(a.descAtraso || 0) > 0 && <span className="tag bad">− {brl(a.descAtraso)} meta</span>}{a.pacotesDepois > 0 && <span className="tag bad">+{num(a.pacotesDepois)} após aprovar</span>}<span className={`tag ${a.aprovado ? 'ok' : 'warn'}`}>{a.aprovado ? 'Aprovado' : 'Aberto'}</span><Icon n="down" size={18} /></span>
                   </button>
                   {ab && (
                     <div style={{ padding: '0 4px 16px' }}>

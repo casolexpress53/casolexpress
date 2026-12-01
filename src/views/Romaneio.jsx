@@ -98,7 +98,7 @@ export default function Romaneio() {
             <div style={{ marginTop: 12 }}>
               <p className="small"><b>{prev.semCad.length} entregador(es) da planilha ainda não estão cadastrados</b>; as paradas deles ficam sem motorista: {prev.semCad.slice(0, 5).join(', ')}{prev.semCad.length > 5 ? '…' : ''}.</p>
               <button className="btn sm" onClick={cadastrarMotoristas}><Icon n="plus" size={16} /> Cadastrar esses {prev.semCad.length} motoristas e atribuir as paradas</button>
-              <p className="small muted" style={{ marginTop: 6 }}>Entram como “por pacote”, usando o valor padrão de Ajustes. Depois você acerta o valor de cada um.</p>
+              <p className="small muted" style={{ marginTop: 6 }}>Entram como “por pacote” <b>sem valor cadastrado</b>: depois defina o valor por pacote de cada um em Ajustes → Motoristas. Sem isso o acerto dele sai R$ 0,00 e o sistema avisa na Comissão e no Painel.</p>
             </div>
           )}
           <p className="small muted" style={{ marginTop: 12 }}>Colunas lidas: {Object.entries(prev.colunas || {}).filter(([k]) => k !== 'enderecoPorConteudo').map(([k, v]) => `${{ codigo: 'código', endereco: 'endereço', cidade: 'cidade', bairro: 'bairro', cliente: 'cliente', entregador: 'entregador', situacao: 'situação', horaEntrega: 'hora da entrega' }[k] || k} = “${v}”`).join(' · ')}.</p>

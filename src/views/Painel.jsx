@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { addDias, brl, comissoesAbertas, custoMotoristas, dataBR, fluxoPeriodo, hoje, metricas, num, PERIODOS, pct, periodo, rotuloMes, saldoHoje, saldoPrevisto } from '../lib.js';
+import { addDias, brl, comissoesAbertas, custoMotoristas, dataBR, fluxoPeriodo, hoje, metricas, num, PERIODOS, pct, periodo, rotuloMes, saldoHoje, saldoPrevisto, valorMotorista } from '../lib.js';
 import { gerarPdf } from '../pdf.js';
 import { useStore } from '../store.js';
 import { Delta, Icon, Vazio } from '../ui.jsx';
@@ -177,6 +177,16 @@ export default function Painel({ ir }) {
             <div className="tbl-wrap"><table className="tbl"><thead><tr><th>#</th><th>Motorista</th><th className="r">A entregar</th><th className="r">Entregues</th><th className="r">Taxa</th><th className="r">Ocorr.</th><th className="r">Custo</th></tr></thead>
               <tbody>{ranking.map((r, i) => (<tr key={r.id}><td>{i + 1}</td><td>{r.nome}</td><td className="r">{num(r.pendentes || 0)}</td><td className="r"><b>{num(r.entregues)}</b></td><td className="r">{pct(r.taxa)}</td><td className="r">{num(r.ocorrencias)}</td><td className="r">{brl(r.custo)}</td></tr>))}</tbody></table></div>
           ) : <p className="muted">Sem entregas atribuídas a motoristas neste período.</p>}
+          {!mot && (() => {
+            const sem = S.motoristas.filter((m) => !M.porMotorista[m.id]);
+            const semValor = S.motoristas.filter((m) => m.tipo !== 'fixo' && M.porMotorista[m.id] && valorMotorista(S, m) <= 0);
+            const semMot = M.porMotorista._;
+            return (<>
+              {semMot && <p className="small l-err" role="alert">{num((semMot.entregues || 0) + (semMot.ocorrencias || 0) + (semMot.pendentes || 0))} pacote(s) SEM motorista neste período não entram na tabela. <button className="btn sm" onClick={() => ir('romaneio')}>Atribuir em Romaneio</button></p>}
+              {semValor.length > 0 && <p className="small l-err" role="alert">Sem valor por pacote cadastrado (custo R$ 0,00): {semValor.map((m) => m.nome).join(', ')}. <button className="btn sm" onClick={() => ir('ajustes')}>Cadastrar em Ajustes</button></p>}
+              {sem.length > 0 && <p className="small muted">Sem pacotes neste período: {sem.map((m) => m.nome + (m.ativo === false ? ' (desligado)' : '')).join(', ')}.</p>}
+            </>);
+          })()}
         </div>
         <div className="card" style={{ '--i': 11 }}>
           <H2>Onde está falhando</H2>
