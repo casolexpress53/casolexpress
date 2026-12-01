@@ -133,17 +133,23 @@ export function metricas(S, { ini, fim, empresaId = '', motoristaId = '' }) {
   return o;
 }
 
+/* Descontos lançados à mão nos acertos (Comissão) cuja quinzena começa dentro do período. */
+export const descontosManuais = (S, m, ini, fim) => S.acertos.filter((a) => a.motoristaId === m.id && a.ini >= ini && a.ini <= fim).reduce((t, a) => t + (a.descontos || []).reduce((x, d) => x + (d.valor || 0), 0), 0);
+
 /* Quanto custa cada motorista no período (por pacote, ou salário fixo proporcional aos dias). */
 export function custoMotoristas(S, ini, fim, porMotorista, soMotorista = '') {
   const dias = Math.min(diasEntre(ini, fim) + 1, 30);
-  const por = {}; let total = 0;
+  const por = {}, det = {}; let total = 0;
   for (const m of S.motoristas) {
     if (soMotorista && m.id !== soMotorista) continue;
     const base = valorMotorista(S, m);
-    const v = m.tipo === 'fixo' ? Math.round((m.valor * (m.desligadoEm && m.desligadoEm < fim ? Math.max(0, Math.min(diasEntre(ini, m.desligadoEm) + 1, dias)) : dias)) / 30) : Math.max((porMotorista[m.id]?.entregues || 0) * base - descontoAtraso(S, m, ini, fim, base).total, 0);
+    const bruto = m.tipo === 'fixo' ? Math.round((m.valor * (m.desligadoEm && m.desligadoEm < fim ? Math.max(0, Math.min(diasEntre(ini, m.desligadoEm) + 1, dias)) : dias)) / 30) : (porMotorista[m.id]?.entregues || 0) * base;
+    const descMeta = m.tipo === 'fixo' ? 0 : descontoAtraso(S, m, ini, fim, base).total, descManual = descontosManuais(S, m, ini, fim);
+    const v = Math.max(bruto - descMeta - descManual, 0);
+    det[m.id] = { bruto, descMeta, descManual, liquido: v };
     if (v > 0) { por[m.id] = v; total += v; }
   }
-  return { por, total };
+  return { por, total, det };
 }
 
 /* Acerto quinzenal de um motorista. */

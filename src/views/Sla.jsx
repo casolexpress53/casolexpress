@@ -9,6 +9,7 @@ import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx
 import AtrasoDias from '../components/AtrasoDias.jsx';
 import { gerarPdf } from '../pdf.js';
 import { COLUNAS_DESCONTO, linhasDescontos } from '../relatorio-meta.js';
+import { avisosPeriodo, textoAvisos } from '../relatorios.js';
 import { isencoesDe } from '../atraso.js';
 import { H2 } from '../components/Recolher.jsx';
 
@@ -77,14 +78,20 @@ function Reporte({ ir }) {
   const pont = useMemo(() => { const o = {}; let ab = 0, desc = 0, fech = 0; for (const l of linhas) { const m = S.motoristas.find((x) => x.id === l.motoristaId); if (!m) continue; const q = resumoMeta(S, m, P.ini, P.fim); o[l.motoristaId] = q; ab += q.abaixo; fech += q.fechados; desc += q.desconto; } return { por: o, ab, fech, desc }; }, [S, linhas, P.ini, P.fim]);
   const regraG = S.ajustes.reducaoAtraso?.ativo ? S.ajustes.reducaoAtraso : null;
   const sub = `${dataBR(P.ini)} a ${dataBR(P.fim)}`;
+  /* PDFs: TODOS os motoristas (os sem pacotes no período aparecem zerados) e avisos do que ficou de fora. */
+  const avisos = avisosPeriodo(S, P.ini, P.fim);
   const pdfSla = () => gerarPdf({
     titulo: 'SLA dos motoristas', subtitulo: sub, arquivo: `sla-${P.ini}-${P.fim}.pdf`,
     colunas: ['Motorista', 'Carregados', 'Entregue', 'Vence hoje', 'No prazo', 'Fora do prazo', 'Performance', 'Dias abaixo da meta', 'Desconto'],
-    linhas: linhas.map((l) => { const q = pont.por[l.motoristaId]; return [l.nome, num(l.carregados), num(l.ent), num(l.vence), num(l.prazo), num(l.fora), pctFmt(l.performance), q?.regra ? `${num(q.abaixo)} de ${num(q.fechados)}` : '—', q?.desconto > 0 ? `− ${brl(q.desconto)}` : '—']; }),
-    resumo: [['Performance geral', tot.carregados ? pctFmt(tot.performance) : '—'], ['Carregados', num(tot.carregados)], ['Entregues', num(tot.ent)], ['Total descontado', brl(pont.desc)]],
-    nota: 'Performance = entregues ÷ carregados. Dias abaixo da meta: pacotes entregues até o horário de corte ÷ carregados no dia, abaixo da meta definida em Ajustes.',
+    linhas: S.motoristas.map((m) => {
+      const l = linhas.find((x) => x.motoristaId === m.id), q = pont.por[m.id], nome = m.nome + (m.ativo === false ? ' (desligado)' : '');
+      if (!l) return [nome, '0', '0', '0', '0', '0', '—', q?.regra ? `0 de ${num(q.fechados)}` : '—', '—'];
+      return [nome, num(l.carregados), num(l.ent), num(l.vence), num(l.prazo), num(l.fora), pctFmt(l.performance), q?.regra ? `${num(q.abaixo)} de ${num(q.fechados)}` : '—', q?.desconto > 0 ? `− ${brl(q.desconto)}` : '—'];
+    }),
+    resumo: [['Motoristas no relatório', num(S.motoristas.length)], ['Performance geral', tot.carregados ? pctFmt(tot.performance) : '—'], ['Carregados', num(tot.carregados)], ['Entregues', num(tot.ent)], ['Total descontado', brl(pont.desc)]],
+    nota: [textoAvisos(avisos), 'Performance = entregues ÷ carregados. Dias abaixo da meta: pacotes entregues até o horário de corte ÷ carregados no dia, abaixo da meta definida em Ajustes.'].filter(Boolean).join('\n\n'),
   });
-  const pdfDescontos = () => { const r = linhasDescontos(S, S.motoristas.filter((m) => linhas.some((l) => l.motoristaId === m.id) && m.tipo !== 'fixo'), P.ini, P.fim); return gerarPdf({ titulo: 'Descontos por meta do dia', subtitulo: sub, arquivo: `descontos-${P.ini}-${P.fim}.pdf`, colunas: COLUNAS_DESCONTO, linhas: r.linhas, resumo: [['Dias analisados', num(r.dias)], ['Dias abaixo da meta', num(r.abaixo)], ['Total descontado', brl(r.total)]], nota: 'Abaixo da meta: desconto em todos os pacotes carregados no dia. Dias isentos não descontam.' }); };
+  const pdfDescontos = () => { const lista = S.motoristas.filter((m) => m.tipo !== 'fixo'); const r = linhasDescontos(S, lista, P.ini, P.fim); return gerarPdf({ titulo: 'Descontos por meta do dia', subtitulo: sub, arquivo: `descontos-${P.ini}-${P.fim}.pdf`, colunas: COLUNAS_DESCONTO, linhas: r.linhas, resumo: [['Motoristas no relatório', num(lista.length)], ['Dias analisados', num(r.dias)], ['Dias abaixo da meta', num(r.abaixo)], ['Total descontado', brl(r.total)]], nota: [textoAvisos(avisos), 'Abaixo da meta: desconto em todos os pacotes carregados no dia. Dias isentos não descontam.'].filter(Boolean).join('\n\n') }); };
   const semPrazo = !S.ajustes.prazosCidade || !Object.keys(S.ajustes.prazosCidade).length;
   return (
     <>
@@ -96,6 +103,7 @@ function Reporte({ ir }) {
         {modo === 'datas' && <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}><label className="f">De<input className="inp" type="date" value={de || P.ini} max={ate || hoje} onChange={(e) => setDe(e.target.value)} /></label><label className="f">Até<input className="inp" type="date" value={ate || P.fim} min={de || undefined} max={hoje} onChange={(e) => setAte(e.target.value)} /></label></div>}
         {modo === 'dia' && <label className="row" style={{ gap: 8 }}><span className="small muted">Dia carregado</span><input className="inp" type="date" value={dia || ultimo} max={hoje} onChange={(e) => setDia(e.target.value)} /></label>}
       </div>
+      {avisos.length > 0 && <div className="card" role="status" style={{ padding: 12, borderColor: 'var(--ac)', marginBottom: 12 }}><b className="small">Atenção: o que está fora dos números</b><ul className="small" style={{ margin: '6px 0 0 18px', padding: 0 }}>{avisos.map((x) => <li key={x}>{x}</li>)}</ul></div>}
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}><button className="btn sm" onClick={pdfSla}><Icon n="print" size={16} /> SLA do período (PDF)</button><button className="btn sm" onClick={pdfDescontos}><Icon n="print" size={16} /> Descontos por dia (PDF)</button></div>
       {S.ajustes.reducaoAtraso?.ativo ? null : <p className="small muted">O desconto por meta do dia está <b>desligado</b>. Ligue em Ajustes → Desconto por meta do dia.</p>}
       {semPrazo && <p className="small muted">Prazo por cidade ainda não cadastrado: todas as cidades contam como D + 0 (vence no dia do carregamento). <button className="btn sm" onClick={() => ir?.('ajustes')}>Cadastrar prazos</button></p>}

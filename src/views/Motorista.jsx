@@ -9,7 +9,7 @@ import { CelulaSla } from './Sla.jsx';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
 import { horaBR, reporteHxH } from '../hxh.js';
 import { gerarPdf } from '../pdf.js';
-import { resumoMeta } from '../atraso.js';
+import { desempenhoPorDia, resumoMeta } from '../atraso.js';
 import AtrasoDias from '../components/AtrasoDias.jsx';
 import { apagarNota, enviarNota, fmtTamanho, useNotas } from '../notas.js';
 
@@ -83,7 +83,11 @@ function Extrato({ m, S, q }) {
   const linha = ({ x, a }) => [`${dataBR(x.ini)} a ${dataBR(x.fim)}`, m.tipo === 'fixo' ? 'Fixo' : a.parcial ? '—' : num(a.pacotes), a.parcial ? '—' : brl(a.bruto), brl(a.totalDesc || 0), brl(a.liquido), a.reg?.aprovadoEm ? dataBR(diaLocal(a.reg.aprovadoEm)) : 'Em aberto'];
   async function pdf(lista, titulo, arquivo, sub) {
     setBusy(arquivo); setErro('');
-    try { await gerarPdf({ titulo, subtitulo: `${m.nome}${sub ? ` · ${sub}` : ''}`, colunas, linhas: lista.map(linha), resumo: [['Total pago', brl(lista.reduce((t, { a }) => t + a.liquido, 0))]], arquivo, nota: 'Valores conforme o acerto aprovado pela Casol Express.' }); }
+    try {
+      const dd = (x) => `${x.slice(8)}/${x.slice(5, 7)}`;
+      const descs = lista.flatMap(({ x, a }) => [...desempenhoPorDia(S, m, x.ini, x.fim).filter((d) => d.desconto > 0).map((d) => `dia ${dd(d.data)}: performance ${Math.round(d.perf * 100)}% (meta ${d.meta}%), ${brl(d.desconto)}`), ...(a.descontos || []).map((d) => `${d.desc}: ${brl(d.valor)}`)]);
+      await gerarPdf({ titulo, subtitulo: `${m.nome}${sub ? ` · ${sub}` : ''}`, colunas, linhas: lista.map(linha), resumo: [['Pacotes', lista.some(({ a }) => a.parcial) ? '—' : num(lista.reduce((t, { a }) => t + a.pacotes, 0))], ['Bruto', lista.some(({ a }) => a.parcial) ? '—' : brl(lista.reduce((t, { a }) => t + a.bruto, 0))], ['Descontos', brl(lista.reduce((t, { a }) => t + (a.totalDesc || 0), 0))], ['Líquido', brl(lista.reduce((t, { a }) => t + a.liquido, 0))]], arquivo, nota: [descs.length ? `Descontos aplicados:\n${descs.map((x) => `• ${x}`).join('\n')}` : 'Nenhum desconto no período.', 'Valores conforme o acerto da Casol Express. Líquido = bruto − descontos.'].join('\n\n') });
+    }
     catch { setErro('Não consegui gerar o PDF agora. Tente de novo.'); }
     setBusy('');
   }
@@ -93,7 +97,8 @@ function Extrato({ m, S, q }) {
         <div className="card" key={x.ini} style={{ padding: 16 }}>
           <p className="k-l">{i === 0 ? 'Quinzena atual' : 'Quinzena anterior'} · {dataBR(x.ini)} a {dataBR(x.fim)}</p>
           <div className="k-v" style={{ fontSize: 30 }}>{brl(a.liquido)}</div>
-          <p className="small muted">{m.tipo === 'fixo' ? 'Salário fixo (metade na quinzena)' : a.parcial ? 'Valor pago' : `${num(a.pacotes)} pacote(s) entregue(s)`}{a.totalDesc ? ` · descontos ${brl(a.totalDesc)}` : ''}{!a.aprovado ? ' · estimativa' : ''}</p>
+          <p className="small muted">{m.tipo === 'fixo' ? 'Salário fixo (metade na quinzena)' : a.parcial ? 'Valor pago' : `${num(a.pacotes)} pacote(s) entregue(s)`}{!a.aprovado ? ' · estimativa' : ''}</p>
+          {!a.parcial && <p className="small">Bruto <b>{brl(a.bruto)}</b> − descontos <b>{brl(a.totalDesc || 0)}</b> = líquido <b>{brl(a.liquido)}</b></p>}
           <AtrasoDias S={S} m={m} ini={x.ini} fim={x.fim} />
           <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
             <span className={`tag ${a.aprovado ? 'ok' : 'warn'}`}>{a.aprovado ? 'Acerto aprovado' : 'Em aberto'}</span>

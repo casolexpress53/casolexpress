@@ -6,6 +6,7 @@ import { Delta, Icon, Vazio } from '../ui.jsx';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
 import { H2 } from '../components/Recolher.jsx';
 import { useNotasNovas } from '../notas.js';
+import { avisosPeriodo, textoAvisos } from '../relatorios.js';
 
 export default function Painel({ ir }) {
   const S = useStore();
@@ -54,12 +55,27 @@ export default function Painel({ ir }) {
   const cidades = Object.entries(M.porCidade).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const maxC = cidades[0]?.[1] || 1;
 
-  const pdf = () => gerarPdf({
-    titulo: 'Relatório do painel', subtitulo: `${dataBR(P.ini)} a ${dataBR(P.fim)}`, arquivo: `painel-${P.ini}-${P.fim}.pdf`,
-    resumo: [['Pacotes entregues', num(M.entregues)], ['Entregas no prazo', pct(noPrazo)], ['Ocorrências', pct(ocorr)], ['Receita das parceiras', M.semTarifa ? 'tarifa não informada' : brl(M.receita)], ['Custo com motoristas', brl(custo.total)]],
-    colunas: ['Motorista', 'A entregar', 'Entregues', 'Taxa de entrega', 'Ocorrências', 'Custo'],
-    linhas: ranking.map((r) => [r.nome, num(r.pendentes || 0), num(r.entregues), pct(r.taxa), num(r.ocorrencias), brl(r.custo)]),
-  });
+  /* Relatório do painel: todos os motoristas (os sem movimento zerados), com bruto, descontos e líquido, e avisos do que ficou de fora. */
+  const pdf = () => {
+    const det = custo.det || {};
+    const soma = (k) => Object.values(det).reduce((t, d) => t + (d[k] || 0), 0);
+    const vazio = { entregues: 0, ocorrencias: 0, pendentes: 0 };
+    const linhas = S.motoristas.filter((m) => !mot || m.id === mot).map((m) => {
+      const v = M.porMotorista[m.id] || vazio, d = det[m.id] || { bruto: 0, descMeta: 0, descManual: 0, liquido: 0 };
+      const conc = v.entregues + v.ocorrencias;
+      return [m.nome + (m.ativo === false ? ' (desligado)' : ''), num(v.pendentes || 0), num(v.entregues), conc ? pct(v.entregues / conc) : '—', num(v.ocorrencias), brl(d.bruto), brl(d.descMeta), brl(d.descManual), brl(d.liquido)];
+    });
+    const sem = M.porMotorista._;
+    if (!mot && sem) linhas.push(['SEM MOTORISTA', num(sem.pendentes || 0), num(sem.entregues), '—', num(sem.ocorrencias), '—', '—', '—', '—']);
+    const fica = M.receita - custo.total;
+    return gerarPdf({
+      titulo: mot ? `Relatório do painel · ${S.motoristas.find((m) => m.id === mot)?.nome || ''}` : 'Relatório do painel', subtitulo: `${dataBR(P.ini)} a ${dataBR(P.fim)}${emp ? ` · ${S.empresas.find((e) => e.id === emp)?.nome || ''}` : ''}`, arquivo: `painel-${P.ini}-${P.fim}.pdf`,
+      resumo: [['Pacotes entregues', num(M.entregues)], ['Entregas no prazo', pct(noPrazo)], ['Ocorrências', pct(ocorr)], ['Receita das parceiras', M.semTarifa ? 'tarifa não informada' : brl(M.receita)], ['Bruto dos motoristas', brl(soma('bruto'))], ['Descontos da meta do dia', brl(soma('descMeta'))], ['Outros descontos', brl(soma('descManual'))], ['Custo líquido com motoristas', brl(custo.total)], ...(M.semTarifa ? [] : [['Fica para a empresa (antes das despesas)', brl(fica)]])],
+      colunas: ['Motorista', 'A entregar', 'Entregues', 'Taxa de entrega', 'Ocorrências', 'Bruto', 'Desconto meta do dia', 'Outros descontos', 'Líquido'],
+      linhas,
+      nota: [textoAvisos(avisosPeriodo(S, P.ini, P.fim)), 'Líquido = bruto − descontos (é o custo com o motorista). O desconto da meta do dia vale quando a performance do dia fica abaixo da meta até o horário de corte (Ajustes).'].filter(Boolean).join('\n\n'),
+    });
+  };
 
   return (
     <div className="stack">

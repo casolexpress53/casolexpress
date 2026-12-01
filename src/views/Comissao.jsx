@@ -5,6 +5,7 @@ import { act, souDono, useStore } from '../store.js';
 import { Chips, Icon, Money, Vazio } from '../ui.jsx';
 import AtrasoDias from '../components/AtrasoDias.jsx';
 import { COLUNAS_DESCONTO, linhasDescontos } from '../relatorio-meta.js';
+import { acertosDe, avisosPeriodo, situacaoAcerto, textoAvisos } from '../relatorios.js';
 import { H2 } from '../components/Recolher.jsx';
 
 function Desconto({ onAdd }) {
@@ -35,22 +36,40 @@ export default function Comissao() {
   const falta = aPagar.reduce((t, a) => t + a.liquido, 0);
   const dados = useMemo(() => metricas(S, { ini: q.ini, fim: q.fim }), [S, q]);
 
-  const linhasPdf = (lista) => lista.map((a) => [a.motorista.nome, num(a.pacotes), brl(a.bruto), brl(a.totalDesc), brl(a.liquido), a.aprovado ? 'Pago' : 'A pagar']);
-  const colunas = ['Motorista', 'Pacotes', 'Bruto', 'Descontos', 'Líquido', 'Situação'];
-  const resumoDe = (lista) => [['Total líquido', brl(lista.reduce((t, a) => t + a.liquido, 0))], ['Já pago', brl(lista.filter((a) => a.aprovado).reduce((t, a) => t + a.liquido, 0))], ['Falta pagar', brl(lista.filter((a) => !a.aprovado).reduce((t, a) => t + a.liquido, 0))], ['Descontos do período', brl(lista.reduce((t, a) => t + a.totalDesc, 0))]];
-  const pdfQuinzena = () => gerarPdf({ titulo: 'Fechamento da quinzena', subtitulo: `${dataBR(q.ini)} a ${dataBR(q.fim)}`, colunas, linhas: linhasPdf(acertos), resumo: resumoDe(acertos), arquivo: `fechamento-quinzena-${q.ini}.pdf` });
+  /* Relatórios: SEMPRE com todos os motoristas (os sem movimento aparecem zerados) e com os avisos do que ficou de fora. */
+  const todos = useMemo(() => acertosDe(S, q), [S, q]);
+  const avisos = useMemo(() => avisosPeriodo(S, q.ini, q.fim, { acertos: todos }), [S, q, todos]);
+  const R = (a, v) => (a.parcial ? '—' : v);
+  const colunas = ['Motorista', 'Tipo', 'Pacotes', 'Bruto', 'Desconto meta do dia', 'Outros descontos', 'Líquido', 'Situação'];
+  const linhasPdf = (lista) => lista.map((a) => [a.motorista.nome + (a.motorista.ativo === false ? ' (desligado)' : ''), a.motorista.tipo === 'fixo' ? 'Fixo' : 'Por pacote', R(a, num(a.pacotes)), R(a, brl(a.bruto)), brl(a.descAtraso || 0), brl(Math.max((a.totalDesc || 0) - (a.descAtraso || 0), 0)), brl(a.liquido), situacaoAcerto(a)]);
+  const soma = (lista, f) => lista.reduce((t, a) => t + f(a), 0);
+  const resumoDe = (lista) => [['Motoristas no relatório', num(lista.length)], ['Total bruto', brl(soma(lista, (a) => a.bruto))], ['Descontos da meta do dia', brl(soma(lista, (a) => a.descAtraso || 0))], ['Outros descontos', brl(soma(lista, (a) => Math.max((a.totalDesc || 0) - (a.descAtraso || 0), 0)))], ['Total líquido', brl(soma(lista, (a) => a.liquido))], ['Já pago', brl(soma(lista.filter((a) => a.aprovado), (a) => a.liquido))], ['Falta pagar', brl(soma(lista.filter((a) => !a.aprovado), (a) => a.liquido))]];
+  const NOTA = 'Bruto = pacotes entregues × valor por pacote (ou salário fixo proporcional). Desconto da meta do dia = performance do dia abaixo da meta até o horário de corte: valor em todos os pacotes do dia. Líquido = bruto − descontos.';
+  const pdfQuinzena = () => gerarPdf({ titulo: 'Fechamento da quinzena', subtitulo: `${dataBR(q.ini)} a ${dataBR(q.fim)}`, colunas, linhas: linhasPdf(todos), resumo: resumoDe(todos), arquivo: `fechamento-quinzena-${q.ini}.pdf`, nota: [textoAvisos(avisos), NOTA].filter(Boolean).join('\n\n') });
   const pdfDescontos = (motoristas, titulo, arquivo) => {
     const r = linhasDescontos(S, motoristas, q.ini, q.fim);
-    return gerarPdf({ titulo, subtitulo: `${dataBR(q.ini)} a ${dataBR(q.fim)}`, colunas: COLUNAS_DESCONTO, linhas: r.linhas, arquivo, resumo: [['Dias analisados', num(r.dias)], ['Dias abaixo da meta', num(r.abaixo)], ['Total descontado', brl(r.total)]], nota: 'Meta do dia = pacotes entregues até o horário de corte ÷ pacotes carregados no dia. Abaixo da meta: desconto em todos os pacotes do dia. Dias isentos não descontam.' });
+    return gerarPdf({ titulo, subtitulo: `${dataBR(q.ini)} a ${dataBR(q.fim)}`, colunas: COLUNAS_DESCONTO, linhas: r.linhas, arquivo, resumo: [['Motoristas no relatório', num(motoristas.length)], ['Dias analisados', num(r.dias)], ['Dias abaixo da meta', num(r.abaixo)], ['Total descontado', brl(r.total)]], nota: [textoAvisos(avisos), 'Meta do dia = pacotes entregues até o horário de corte ÷ pacotes carregados no dia. Abaixo da meta: desconto em todos os pacotes do dia. Dias isentos não descontam.'].filter(Boolean).join('\n\n') });
+  };
+  const pdfMotorista = (m) => {
+    const a = acertoQuinzena(S, m, q), r = linhasDescontos(S, [m], q.ini, q.fim);
+    const manuais = (a.descontos || []).map((d) => `${d.desc}: ${brl(d.valor)}`).join(' · ');
+    return gerarPdf({
+      titulo: `Fechamento · ${m.nome}`, subtitulo: `${dataBR(q.ini)} a ${dataBR(q.fim)}`, colunas: COLUNAS_DESCONTO, linhas: r.linhas, arquivo: `fechamento-${m.nome.split(' ')[0].toLowerCase()}-${q.ini}.pdf`,
+      resumo: [['Pacotes entregues', R(a, num(a.pacotes))], ['Bruto', R(a, brl(a.bruto))], ['Desconto da meta do dia', brl(a.descAtraso || 0)], ['Outros descontos', brl(Math.max((a.totalDesc || 0) - (a.descAtraso || 0), 0))], ['Líquido', brl(a.liquido)], ['Situação', situacaoAcerto(a)]],
+      nota: [manuais ? `Outros descontos: ${manuais}` : '', textoAvisos(avisos), NOTA].filter(Boolean).join('\n\n'),
+    });
   };
   const pdfMes = () => {
     const q1 = quinzena(q.ini.slice(0, 8) + '01'), q2 = quinzenaSeguinte(q1);
     const juntos = S.motoristas.map((m) => {
       const a = acertoQuinzena(S, m, q1), b = acertoQuinzena(S, m, q2);
-      return { motorista: m, pacotes: a.pacotes + b.pacotes, bruto: a.bruto + b.bruto, totalDesc: a.totalDesc + b.totalDesc, liquido: a.liquido + b.liquido, aprovado: (a.liquido === 0 || a.aprovado) && (b.liquido === 0 || b.aprovado) };
-    }).filter((a) => a.bruto > 0);
-    return gerarPdf({ titulo: 'Fechamento do mês', subtitulo: `${dataBR(q1.ini)} a ${dataBR(q2.fim)}`, colunas, linhas: linhasPdf(juntos), resumo: resumoDe(juntos), arquivo: `fechamento-mes-${q1.ini.slice(0, 7)}.pdf` });
+      return { motorista: m, pacotes: a.pacotes + b.pacotes, bruto: a.bruto + b.bruto, descAtraso: (a.descAtraso || 0) + (b.descAtraso || 0), totalDesc: a.totalDesc + b.totalDesc, liquido: a.liquido + b.liquido, parcial: a.parcial || b.parcial, reg: a.reg || b.reg, aprovado: (a.liquido === 0 || a.aprovado) && (b.liquido === 0 || b.aprovado) };
+    });
+    const avMes = avisosPeriodo(S, q1.ini, q2.fim, { acertos: [...acertosDe(S, q1), ...acertosDe(S, q2)] });
+    return gerarPdf({ titulo: 'Fechamento do mês', subtitulo: `${dataBR(q1.ini)} a ${dataBR(q2.fim)}`, colunas, linhas: linhasPdf(juntos), resumo: resumoDe(juntos), arquivo: `fechamento-mes-${q1.ini.slice(0, 7)}.pdf`, nota: [textoAvisos(avMes), NOTA].filter(Boolean).join('\n\n') });
   };
+  const [quem, setQuem] = useState('');
+  const semMov = todos.filter((a) => !(a.bruto > 0 || a.reg));
 
   if (!S.paradas.length && !S.motoristas.some((m) => m.tipo === 'fixo')) return <div className="card"><Vazio titulo="Sem comissões ainda" texto="As comissões aparecem quando houver entregas baixadas pelos motoristas." /></div>;
 
@@ -84,18 +103,41 @@ export default function Comissao() {
         {dados.receita > 0 ? (
           <div className="list"><div className="item"><span>As parceiras pagam</span><b>{brl(dados.receita)}</b></div><div className="item"><span>Vai para os motoristas</span><b>− {brl(totalLiq + acertos.reduce((t, a) => t + a.totalDesc, 0))}</b></div><div className="item"><span>Fica para a empresa</span><b>{brl(dados.receita - totalLiq - acertos.reduce((t, a) => t + a.totalDesc, 0))}</b></div></div>
         ) : <p className="muted small">Informe quanto cada parceira paga por pacote em Ajustes, em Empresas. Assim o sistema mostra quanto entrou, quanto vai para os motoristas e quanto sobra.</p>}
-        <div className="row" style={{ marginTop: 16 }}>
-          <button className="btn ac" onClick={pdfQuinzena}><Icon n="print" size={18} /> Baixar fechamento da quinzena (PDF)</button>
-          <button className="btn" onClick={() => pdfDescontos(S.motoristas.filter((m) => m.tipo !== 'fixo'), 'Relatório de descontos por meta do dia', `descontos-${q.ini}-${q.fim}.pdf`)}><Icon n="print" size={18} /> Relatório de descontos e SLA (PDF)</button>
-          <button className="btn" onClick={pdfMes}><Icon n="print" size={18} /> Baixar fechamento do mês (PDF)</button>
+      </div>
+
+      <div className="card">
+        <H2 id="relatorios-fechamento">Relatórios de fechamento (PDF)</H2>
+        <p className="sub">Todos trazem <b>todos os motoristas</b>, inclusive os sem movimento (aparecem zerados). O que ficou de fora por algum motivo vira um aviso dentro do próprio relatório. Período: <b>{dataBR(q.ini)} a {dataBR(q.fim)}</b>.</p>
+        {avisos.length > 0 && (
+          <div className="card" role="status" style={{ padding: 12, borderColor: 'var(--ac)', marginBottom: 12 }}>
+            <b className="small">Atenção: o que está fora dos números</b>
+            <ul className="small" style={{ margin: '6px 0 0 18px', padding: 0 }}>{avisos.map((x) => <li key={x}>{x}</li>)}</ul>
+          </div>
+        )}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
+          {[
+            ['Fechamento da quinzena', 'Bruto, descontos, líquido e situação de cada motorista.', pdfQuinzena, true],
+            ['Descontos e SLA da quinzena', 'Dia a dia de cada motorista: carregou, entregou até o corte, performance e desconto.', () => pdfDescontos(S.motoristas.filter((m) => m.tipo !== 'fixo'), 'Relatório de descontos por meta do dia', `descontos-${q.ini}-${q.fim}.pdf`), false],
+            ['Fechamento do mês', 'As duas quinzenas do mês somadas, todos os motoristas.', pdfMes, false],
+          ].map(([t, d, f, ac]) => (
+            <div key={t} className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 10 }}>
+              <div><b>{t}</b><p className="small muted" style={{ margin: '4px 0 0' }}>{d}</p></div>
+              <button className={`btn${ac ? ' ac' : ''}`} onClick={f}><Icon n="print" size={18} /> Baixar PDF</button>
+            </div>
+          ))}
         </div>
-        <p className="small muted" style={{ marginTop: 10 }}>O fechamento traz o total de todos os motoristas, o que já foi pago, o que falta pagar e os descontos do período.</p>
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'end', marginTop: 14 }}>
+          <label className="f" style={{ flex: '1 1 240px' }}>PDF de um motorista (bruto, descontos, líquido e dias)
+            <select className="sel" value={quem} onChange={(e) => setQuem(e.target.value)}><option value="">Escolher motorista…</option>{S.motoristas.map((m) => <option key={m.id} value={m.id}>{m.nome}{m.ativo === false ? ' (desligado)' : ''}</option>)}</select></label>
+          <button className="btn" disabled={!quem} onClick={() => pdfMotorista(S.motoristas.find((m) => m.id === quem))}><Icon n="print" size={18} /> Baixar PDF do motorista</button>
+        </div>
       </div>
 
       <div className="card">
         <H2>Acertos por motorista ({acertos.length})</H2>
         <p className="sub">{brl(falta)} a pagar · {livre ? 'toque para ver o detalhe (período livre: sem aprovação)' : 'toque para ver e aprovar'}</p>
         {acertos.some((a) => a.pacotesDepois > 0) && <p className="small l-err" role="alert">{acertos.filter((a) => a.pacotesDepois > 0).length} acerto(s) com pacotes entregues depois da aprovação. Abra o motorista marcado para lançar o complemento.</p>}
+        {semMov.length > 0 && <p className="small muted">Sem movimento neste período (aparecem zerados nos relatórios): {semMov.map((a) => a.motorista.nome).join(', ')}.</p>}
         {!acertos.length ? <p className="muted">Nenhum acerto nesta quinzena.</p> : (
           <div className="list">
             {acertos.map((a) => {

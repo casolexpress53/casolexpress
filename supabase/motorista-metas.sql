@@ -24,7 +24,10 @@ begin
   select jsonb_build_object(
     'motorista', (select to_jsonb(m) - 'user_id' from public.motoristas m where m.id = mid),
     'valor_padrao', (select valor_padrao from public.ajustes where id = 1),
-    'reducao_atraso', (select extra->'reducaoAtraso' from public.ajustes where id = 1),
+    -- as isenções (feriados) de OUTROS motoristas não vão para este motorista
+    'reducao_atraso', (select case when a.extra->'reducaoAtraso' is null then null else jsonb_set(a.extra->'reducaoAtraso', '{isencoes}',
+         coalesce((select jsonb_agg(i) from jsonb_array_elements(coalesce(a.extra->'reducaoAtraso'->'isencoes', '[]'::jsonb)) i
+                    where i->>'motoristaId' is null or i->>'motoristaId' = mid::text), '[]'::jsonb)) end from public.ajustes a where a.id = 1),
     'sla_padrao', (select sla from public.ajustes where id = 1),
     'fechamento', (select extra->'fechamento' from public.ajustes where id = 1),
     'prazos_cidade', (select extra->'prazosCidade' from public.ajustes where id = 1),
