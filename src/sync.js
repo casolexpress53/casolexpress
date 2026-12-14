@@ -211,11 +211,91 @@ async function baixarTudo(c, col) {
   return todas;
 }
 
+/* ---------- atualização barata: pergunta um resumo minúsculo e só baixa o que mudou ---------- */
+let resumoDono = null;            // último resumo do servidor que já está refletido na tela
+let tParadas = '';                // maior atualizado_em das paradas lidas
+const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const maxT = (rows, ate = '') => rows.reduce((m, r) => (r.atualizado_em && r.atualizado_em > m ? r.atualizado_em : m), ate);
+
+async function baixarDesde(c, iso) {
+  const todas = [];
+  for (let de = 0; ; de += PAGINA) {
+    const { data, error } = await c.from('paradas').select('*').gte('atualizado_em', iso).order('seq').range(de, de + PAGINA - 1);
+    if (error) throw new Error(error.message);
+    todas.push(...data);
+    if (data.length < PAGINA) break;
+  }
+  return todas;
+}
+
+/* Dono/equipe, a cada 30 s: 1) pede o resumo (centenas de bytes); 2) se nada mudou, para aí; 3) se mudou, baixa só as tabelas
+   alteradas e, nas paradas, só as linhas alteradas (conferindo contagem e versões; se não fechar, baixa tudo de novo). */
+export async function atualizarDono(est) {
+  const epoca0 = epoca;
+  const c = await sb();
+  const { data: res, error } = await c.rpc('resumo_dados');
+  if (error || !res || !resumoDono) return { usarCompleto: true };    // sem resumo (ainda não carregado): o app usa a carga completa
+  if (igual(res, resumoDono)) return { semMudanca: true };
+  const mudadas = ORDEM.filter((col) => !igual(res[col], resumoDono[col]));
+  const ajMudou = !igual(res.ajustes, resumoDono.ajustes);
+  const novos = {}, vers = {}; let externo = false, tNovo = tParadas;
+  for (const col of mudadas) {
+    if (col === 'paradas' && tParadas) {
+      const desde = new Date(new Date(tParadas).getTime() - 45000).toISOString();   // folga de 45 s: transações longas gravam com hora antiga
+      const parte = await baixarDesde(c, desde);
+      const mapa = new Map(versoes.paradas); for (const r of parte) mapa.set(r.id, r.versao);
+      let soma = 0; for (const v of mapa.values()) soma += v;
+      if (mapa.size === res.paradas[0] && soma === res.paradas[1]) {
+        externo = externo || parte.some((r) => versoes.paradas.get(r.id) !== r.versao);
+        const porId = new Map(parte.map((r) => [r.id, r])), tem = new Set();
+        const lista = est.paradas.map((p) => { tem.add(p.id); return porId.has(p.id) ? daLinha('paradas', porId.get(p.id)) : p; });
+        for (const r of parte) if (!tem.has(r.id)) lista.push(daLinha('paradas', r));
+        novos.paradas = lista; vers.paradas = mapa; tNovo = maxT(parte, tParadas);
+        continue;
+      }
+    }
+    const rows = await baixarTudo(c, col);                              // tabela pequena, ou paradas fora do esperado: baixa tudo
+    vers[col] = new Map(rows.map((r) => [r.id, r.versao]));
+    if (vers[col].size !== versoes[col].size || rows.some((r) => versoes[col].get(r.id) !== r.versao)) externo = true;
+    novos[col] = rows.map((r) => daLinha(col, r));
+    if (col === 'paradas') tNovo = maxT(rows);
+  }
+  let aj = null;
+  if (ajMudou) {
+    const r = await c.from('ajustes').select('*').eq('id', 1).maybeSingle();
+    if (r.error) throw new Error(r.error.message);
+    aj = r.data; if ((aj?.versao || 0) !== versaoAj) externo = true;
+  }
+  if (epoca !== epoca0 || temPendencia()) return { descartada: true };   // houve gravação local enquanto buscava: tenta no próximo ciclo
+  for (const col of Object.keys(vers)) versoes[col] = vers[col];
+  if (aj) versaoAj = aj.versao || 0;
+  tParadas = tNovo; resumoDono = res;
+  const dados = {};
+  for (const col of ORDEM) dados[col] = novos[col] || est[col];
+  dados.ajustes = aj ? ajustesDaLinha(aj) : est.ajustes;
+  return { dados, externo };
+}
+
+/* Motorista: resumo dele (dezenas de bytes). Recarrega tudo só se mudou, ou a cada 10 min por segurança. */
+let resumoMot = null, tCompletoMot = 0;
+async function resumoMotorista() {
+  const c = await sb();
+  const { data, error } = await c.rpc('motorista_resumo');
+  return error || !data || data.erro ? null : data;
+}
+export async function motoristaMudou() {
+  const r = await resumoMotorista().catch(() => null);
+  if (!r || !resumoMot || Date.now() - tCompletoMot > 600000) return true;
+  return !igual(r, resumoMot);
+}
+export async function marcarBaseMotorista() { const r = await resumoMotorista().catch(() => null); if (r) resumoMot = r; }
+
 /* Dono: tudo da operação. `inicial` força (entrada ou depois de conflito). Numa atualização periódica a carga é descartada
    se, enquanto buscava, houve gravação local (versões novas não podem ser revertidas). Devolve também se houve mudança de OUTRA pessoa. */
 export async function carregarTudo(inicial = true) {
   const epoca0 = epoca;
   const c = await sb();
+  let res0 = null; try { const r0 = await c.rpc('resumo_dados'); if (!r0.error) res0 = r0.data; } catch { /* sem resumo: segue sem atualização incremental */ }
   const [cols, aj] = await Promise.all([
     Promise.all(ORDEM.map(async (col) => [col, await baixarTudo(c, col)])),
     c.from('ajustes').select('*').eq('id', 1).maybeSingle(),
@@ -231,6 +311,7 @@ export async function carregarTudo(inicial = true) {
   }
   if ((aj.data?.versao || 0) !== versaoAj) externo = true;
   versoes = novas; versaoAj = aj.data?.versao || 0;
+  resumoDono = res0; tParadas = maxT(cols.find(([k]) => k === 'paradas')?.[1] || []);
   dados.ajustes = ajustesDaLinha(aj.data);
   return { dados, externo };
 }
@@ -238,13 +319,15 @@ export async function carregarTudo(inicial = true) {
 /* Motorista: só as próprias paradas, pela função do banco. */
 export async function carregarMotorista() {
   const c = await sb();
+  const base = await resumoMotorista().catch(() => null);    // antes dos dados: o que mudar depois dispara nova carga
   const { data, error } = await c.rpc('motorista_meus_dados');
   if (error) throw new Error(error.message);
   if (data?.erro) throw new Error(data.erro === 'motorista_nao_vinculado' ? 'Seu acesso ainda não está ligado a um motorista. Fale com o administrador.' : data.erro);
   const m = data.motorista;
+  resumoMot = base; tCompletoMot = Date.now();
   return {
     motoristas: [{ ...(m.extra || {}), id: m.id, nome: m.nome, tipo: m.tipo, valor: m.valor, ativo: m.ativo, sla: m.sla || {} }],
-    paradas: data.paradas.map((p) => ({ id: p.id, romaneioId: p.romaneio_id || null, motoristaId: m.id, endereco: p.endereco, bairro: p.bairro || '', cidade: p.cidade || '', cliente: p.cliente || '', pacotes: p.pacotes || [], status: p.status, baixaEm: p.baixa_em, ...(p.carregado_em ? { carregadoEm: p.carregado_em } : {}), gps: null })),
+    paradas: data.paradas.map((p) => ({ id: p.id, romaneioId: p.romaneio_id || null, motoristaId: m.id, endereco: p.endereco || '', bairro: p.bairro || '', cidade: p.cidade || '', cliente: p.cliente || '', pacotes: p.pacotes || [], status: p.status, baixaEm: p.baixa_em, ...(p.carregado_em ? { carregadoEm: p.carregado_em } : {}), gps: null })),
     romaneios: (data.romaneios || []).map((r) => ({ id: r.id, empresaId: r.empresa_id, data: r.data, arquivo: '', finalizado: false })),
     acertos: (data.acertos || []).map((a) => ({ ...(a.extra || {}), id: a.id, motoristaId: m.id, ini: a.ini, fim: a.fim, descontos: a.descontos || [], aprovadoEm: a.aprovado_em, lancId: a.lancamento_id, liquidoPago: a.valor_pago ?? null })),
     empresas: (data.empresas || []).map((e) => ({ id: e.id, nome: '', tarifa: 0, prazoDias: e.prazo_dias })),   // só o prazo: nome e tarifa não vão ao motorista

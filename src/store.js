@@ -65,11 +65,15 @@ export async function iniciarServidor(papel) {
       if (document.hidden || sync.temPendencia() || modo !== papel || minha !== geracao) return;
       try {
         if (papel === 'dono' || papel === 'operador') {
-          const r = await sync.carregarTudo(false);
+          // atualização barata: só baixa o que mudou (cai na carga completa se o resumo não estiver disponível)
+          let r = await sync.atualizarDono(state);
+          if (r.semMudanca) return;
+          if (r.usarCompleto) r = await sync.carregarTudo(false);
           if (r.descartada || sync.temPendencia() || modo !== papel || minha !== geracao) return;
           if (r.externo) { substituir(r.dados); sync.avisar({ tipo: 'info', texto: 'Outra pessoa atualizou os dados. A tela já mostra a versão mais recente.' }); }
           return;
         }
+        if (!(await sync.motoristaMudou())) return;      // resumo igual: não baixa nada
         const novo = await carga(papel);
         if (sync.temPendencia() || modo !== papel || minha !== geracao) return;
         const a = JSON.stringify({ ...state, carregado: 0 }), b = JSON.stringify({ ...vazio(), ...novo, carregado: 0 });
@@ -105,11 +109,11 @@ export const act = {
 
   baixar: (id, status, gps) => {
     act.upd('paradas', id, { status, baixaEm: new Date().toISOString(), gps: gps || null });
-    if (temServidor && modo === 'motorista') sync.rpc('motorista_baixar', { p_parada: id, p_status: status, p_lat: gps?.lat ?? null, p_lng: gps?.lng ?? null }).catch((e) => falhaMotorista(e));
+    if (temServidor && modo === 'motorista') sync.rpc('motorista_baixar', { p_parada: id, p_status: status, p_lat: gps?.lat ?? null, p_lng: gps?.lng ?? null }).then(() => sync.marcarBaseMotorista()).catch((e) => falhaMotorista(e));
   },
   desfazer: (id) => {
     act.upd('paradas', id, { status: 'pendente', baixaEm: null, gps: null });
-    if (temServidor && modo === 'motorista') sync.rpc('motorista_desfazer', { p_parada: id }).catch((e) => falhaMotorista(e));
+    if (temServidor && modo === 'motorista') sync.rpc('motorista_desfazer', { p_parada: id }).then(() => sync.marcarBaseMotorista()).catch((e) => falhaMotorista(e));
   },
 
   /* Importa o relatório: cria o romaneio só se houver pacotes novos e atualiza as paradas que já existiam
