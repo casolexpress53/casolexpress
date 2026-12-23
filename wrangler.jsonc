@@ -5,7 +5,11 @@
   "compatibility_date": "2026-11-18",
   // `wrangler deploy` roda o build do Vite antes de publicar.
   "build": { "command": "npm run build" },
+  // só os arquivos do sistema passam por aqui (ver src/servidor.js)
+  "main": "./src/servidor.js",
   "assets": {
+    "binding": "ASSETS",
+    "run_worker_first": ["/app/*", "/assets/*"],
     "directory": "./dist",
     // rotas do app (SPA) caem no index.html
     "not_found_handling": "single-page-application"

@@ -6,6 +6,7 @@ import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx
 import { linhasExemplo } from '../seed.js';
 import { act, buscarHistorico, getState, useParceira } from '../store.js';
 import { Icon, Vazio } from '../ui.jsx';
+import QuemE from '../components/QuemE.jsx';
 import { H2 } from '../components/Recolher.jsx';
 
 async function lerArquivo(file) {
@@ -18,38 +19,37 @@ const COLUNA = { codigo: 'código', endereco: 'endereço', cidade: 'cidade', bai
 
 /* Quem é cada entregador da planilha. Quem já está cadastrado entra vinculado sozinho; só nome parecido vira pergunta.
    O vínculo guarda o código/nome da plataforma no motorista, então na próxima planilha ele já é reconhecido. */
-function Vinculos({ lista, motoristas, onEscolher }) {
+function Vinculos({ lista, motoristas, empresa, onEscolher }) {
+  const [aberto, setAberto] = useState('');
+  const atual = lista.find((f) => f.chave === aberto);
   const de = (e) => lista.filter((f) => f.estado === e);
   const decidir = de('decidir'), vinc = de('vinculado'), novos = de('novo');
-  const outros = (f) => (
-    <select className="sel" value="" onChange={(e) => e.target.value && onEscolher(f.chave, e.target.value)} aria-label={`Vincular ${f.nome} a um motorista cadastrado`}>
-      <option value="">Vincular a outro…</option>{motoristas.map((m) => <option key={m.id} value={m.id}>{m.nome}{m.ativo === false ? ' (desligado)' : ''}</option>)}
-    </select>
-  );
+  const abrir = (f, texto) => <button className="btn sm" onClick={() => setAberto(f.chave)} aria-label={`${texto}: ${f.nome}`}>{texto}</button>;
   const quem = (f, extra) => <span><b>{f.nome}</b><br /><span className="muted">{num(f.pacotes)} pacote(s){f.codigos.length ? ` · ${f.codigos.join(', ')}` : ''}</span>{extra}</span>;
   return (
     <div className="vinculos small">
       {decidir.length > 0 && <section>
         <h3>Quem é? ({decidir.length})</h3>
-        <p>O nome é parecido com o de alguém já cadastrado, ou foi desvinculado. Escolha para liberar a importação.</p>
+        <p>O nome é parecido com o de alguém já cadastrado. Escolha para liberar a importação.</p>
         <div className="list">{decidir.map((f) => (
           <div className="item" key={f.chave}>{quem(f)}
             <span className="row">{f.talvez.map((m) => <button className="btn sm" key={m.id} onClick={() => onEscolher(f.chave, m.id)}>É {m.nome}{m.ativo === false ? ' (desligado)' : ''}</button>)}
-              <button className="btn sm" onClick={() => onEscolher(f.chave, 'novo')}><Icon n="plus" size={14} /> {f.talvez.length ? 'É outra pessoa' : 'Cadastrar como novo'}</button>{outros(f)}</span></div>
+              {abrir(f, 'Não é nenhum desses')}</span></div>
         ))}</div>
       </section>}
       {vinc.length > 0 && <section>
         <h3>Vinculados aos motoristas cadastrados ({vinc.length})</h3>
         <div className="list rolagem">{vinc.map((f) => (
           <div className="item" key={f.chave}>{quem(f, <><br /><Icon n="check" size={14} /> {f.mo.nome}{f.mo.ativo === false ? ' (desligado)' : ''}</>)}
-            <button className="btn sm" onClick={() => onEscolher(f.chave, '')} aria-label={`Desvincular ${f.nome}`}>Desvincular</button></div>
+            {abrir(f, 'Não é esse')}</div>
         ))}</div>
       </section>}
       {novos.length > 0 && <section>
         <h3>Novos ({novos.length})</h3>
-        <p>Ninguém cadastrado com nome parecido. São cadastrados ao importar, <b>sem valor por pacote</b>: defina em Ajustes → Motoristas, senão o acerto sai R$ 0,00.</p>
-        <div className="list rolagem">{novos.map((f) => <div className="item" key={f.chave}>{quem(f)}{outros(f)}</div>)}</div>
+        <p>Ninguém cadastrado com nome parecido. Use <b>Cadastrar</b> para já informar o valor por pacote. Quem você não abrir é cadastrado ao importar, sem valor (preencha depois em Ajustes → Motoristas, senão o acerto pode sair R$ 0,00).</p>
+        <div className="list rolagem">{novos.map((f) => <div className="item" key={f.chave}>{quem(f)}{abrir(f, 'Cadastrar')}</div>)}</div>
       </section>}
+      {atual && <QuemE key={aberto} f={atual} motoristas={motoristas} empresa={empresa} onFechar={() => setAberto('')} onEscolher={(id) => { setAberto(''); onEscolher(aberto, id); }} />}
     </div>
   );
 }
@@ -85,7 +85,7 @@ export default function Romaneio() {
     } catch (e) { setErro(/pacotes_arquivados|fetch|network/i.test(e?.message || '') ? 'Não consegui conferir com o histórico agora. Confira a internet e tente de novo.' : 'Não consegui ler esse arquivo. Use .xlsx, .xls ou .csv.'); }
   }
   const exemplo = () => { setErro(''); const l = linhasExemplo(36, Math.floor(Math.random() * 900) + 100); setBrutas(l); setPrev({ ...analisar(l, G, emp, data), arquivo: 'exemplo-fictício.xlsx', escolhas: {} }); };
-  const escolher = (chave, v) => { const esc = { ...prev.escolhas, [chave]: v }; setPrev({ ...analisar(brutas, G, emp, data, esc), arquivo: prev.arquivo, escolhas: esc }); };
+  const escolher = (chave, v) => { const esc = { ...prev.escolhas, [chave]: v }; setPrev({ ...analisar(brutas, getState(), emp, data, esc), arquivo: prev.arquivo, escolhas: esc }); };
   /* grava os vínculos e cadastra os novos; devolve quem é cada entregador, já com id */
   const gravarVinculos = () => {
     const ids = {};
@@ -175,7 +175,7 @@ export default function Romaneio() {
           {prev.enderecosCompletados > 0 && <p className="small" style={{ marginTop: 12 }}><b>{num(prev.enderecosCompletados)} parada(s) sem endereço</b> serão completadas com o endereço desta planilha.</p>}
           {prev.foraDaBase > 0 && <p className="small muted" style={{ marginTop: 12 }}>{num(prev.foraDaBase)} pacote(s) em trânsito ou em devolução ficaram de fora: não estão com vocês para entregar.</p>}
           {prev.sumiram > 0 && <p className="small" style={{ marginTop: 12 }}><b>{num(prev.sumiram)} pacote(s) pendentes no sistema não aparecem nesta planilha.</b> Podem ter sido entregues ou devolvidos, mas ela não diz qual. Continuam pendentes até o motorista dar baixa.</p>}
-          {prev.entregadores.length > 0 && <Vinculos lista={prev.entregadores} motoristas={G.motoristas} onEscolher={escolher} />}
+          {prev.entregadores.length > 0 && <Vinculos lista={prev.entregadores} motoristas={G.motoristas} empresa={empresa} onEscolher={escolher} />}
           <p className="small muted" style={{ marginTop: 12 }}>Colunas lidas: {Object.entries(prev.colunas || {}).filter(([k]) => k !== 'enderecoPorConteudo' && k !== 'formato').map(([k, v]) => `${COLUNA[k] || k} = “${v}”`).join(' · ')}.</p>
           <div className="row" style={{ marginTop: 16 }}><button className="btn dark" disabled={faltaDecidir > 0 || (!prev.paradas.length && !prev.atualizacoes.length && !novos)} onClick={confirmar}><Icon n="check" size={18} /> {prev.paradas.length ? 'Importar romaneio' : 'Atualizar o que já existe'}</button><button className="btn" onClick={() => setPrev(null)}>Cancelar</button>{faltaDecidir > 0 && <span className="small" role="status">Falta dizer quem é: {faltaDecidir} entregador(es).</span>}</div>
         </div>

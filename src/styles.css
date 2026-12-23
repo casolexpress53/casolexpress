@@ -298,6 +298,8 @@ label.f { display: grid; gap: 6px; font-size: 13px; color: var(--tx2); }
 .vinculos h3 { font: italic 700 17px var(--f1); text-transform: uppercase; }
 .vinculos p { margin-top: 4px; }
 .vinculos .item > :first-child { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
-.vinculos .sel { width: 190px; max-width: 100%; }
 
 .busca { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 20px; background: color-mix(in srgb, var(--bg) 78%, transparent); }
+.quem-lista { display: grid; gap: 6px; max-height: 38vh; overflow: auto; }
+.quem-lista button { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; padding: 10px 14px; text-align: left; color: inherit; font: inherit; background: transparent; border: 1px solid var(--line); border-radius: 14px; cursor: pointer; }
+.quem-lista button:hover, .quem-lista button:focus-visible { border-color: var(--ac); }

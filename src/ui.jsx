@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { centavos, reais } from './lib.js';
 
@@ -39,13 +40,14 @@ export function Modal({ aberto, fechar, titulo, children }) {
     return () => window.removeEventListener('keydown', f);
   }, [aberto, fechar]);
   if (!aberto) return null;
-  return (
+  return createPortal(   // direto no body: dentro de um cartão o "fixed" ficaria preso a ele
     <div className="ovl" onMouseDown={(e) => e.target === e.currentTarget && fechar()}>
       <div className="modal" role="dialog" aria-modal="true" aria-label={titulo}>
         <h2>{titulo}</h2>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
