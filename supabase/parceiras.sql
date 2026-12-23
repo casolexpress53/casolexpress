@@ -2,6 +2,7 @@
 -- Casol Express · Várias parceiras (JMS, AM, iMile…)  |  Rode depois de otimizacao.sql e ANTES de publicar o app (repetível)
 -- 1) cada parceira tem o seu acerto: o mesmo motorista pode ter um por parceira na mesma quinzena
 -- 2) o motorista recebe o NOME da parceira de cada parada. A tarifa que ela paga à Casol continua fora.
+-- 3) funcionário com a aba Ajustes consegue salvar motoristas e parceiras.
 -- =====================================================================
 begin;
 
@@ -54,6 +55,16 @@ begin
     'empresas', coalesce((select jsonb_agg(jsonb_build_object('id',es.id,'nome',es.nome,'prazo_dias',es.prazo_dias,'separada',es.extra->'separada','desconto_meta',es.extra->'descontoMeta') order by es.seq) from es), '[]'::jsonb)
   ) into res;
   return res;
+end $$;
+
+-- 3) funcionário com a aba Ajustes: antes ele via motoristas e parceiras, mas o banco recusava ao salvar
+do $$
+declare t text;
+begin
+  foreach t in array array['empresas','motoristas','paradas'] loop
+    execute format('drop policy if exists operador_w on public.%I', t);
+    execute format('create policy operador_w on public.%I for all to authenticated using ((select public.op_algum(array[''romaneio'',''entregas'',''motorista'',''ajustes'']))) with check ((select public.op_algum(array[''romaneio'',''entregas'',''motorista'',''ajustes''])))', t);
+  end loop;
 end $$;
 
 commit;

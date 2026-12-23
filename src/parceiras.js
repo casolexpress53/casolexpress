@@ -36,7 +36,7 @@ export function escopo(S, empresaId) {
   const pid = principalId(S), comDesconto = usaDesconto(e);
   const motoristas = [];
   for (const m of S.motoristas) {
-    const casa = (m.origem || pid) === empresaId;      // onde o motorista foi cadastrado (o salário fixo conta só aqui, para não dobrar)
+    const casa = (S.empresas.some((x) => x.id === m.origem) ? m.origem : pid) === empresaId;      // onde o motorista foi cadastrado (o salário fixo conta só aqui, para não dobrar)
     if (!casa && !ativos.has(m.id) && m.valores?.[empresaId] == null) continue;
     const valor = m.tipo === 'fixo' ? (casa ? m.valor : 0) : valorNaParceira(S, m, empresaId);
     motoristas.push({ ...m, valor, ...(comDesconto ? {} : { reducaoAtraso: { modo: 'nenhuma' } }) });

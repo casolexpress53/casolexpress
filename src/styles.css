@@ -287,7 +287,6 @@ label.f { display: grid; gap: 6px; font-size: 13px; color: var(--tx2); }
 .parceiras button:hover { color: var(--tx); }
 .parceiras button.on { background: var(--ac); color: var(--on-ac); }
 .parceiras button:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
-.phone .parceiras { margin-bottom: 14px; }
 .alerta { margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: var(--tx); color: var(--bg); font-size: 14px; }
 .alvo { font: italic 800 22px var(--f1); text-transform: uppercase; }
 .escolha { padding: 22px; border: 1px dashed var(--line); border-radius: 16px; }

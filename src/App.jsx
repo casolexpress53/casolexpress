@@ -37,7 +37,7 @@ const NAV = [
   ['ajustes', 'Ajustes', 'Motoristas, valores e prazos', 'sliders', Ajustes],
 ];
 /* telas em que a parceira do topo separa os números. Em SLA e Comissão não existe "todas": cada parceira tem a sua regra e o seu acerto. */
-const COM_PARCEIRA = { painel: true, romaneio: true, entregas: true, ajustes: true, sla: false, comissao: false };
+const COM_PARCEIRA = { painel: true, romaneio: true, entregas: true, sla: false, comissao: false };
 
 function SeletorParceira({ aba }) {
   const todas = COM_PARCEIRA[aba];

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { dataBR, hoje, num } from '../lib.js';
-import { analisar, familia, TITULO_FORMATO } from '../romaneio-lib.js';
+import { analisar, familia, parecidos, TITULO_FORMATO } from '../romaneio-lib.js';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
 import { linhasExemplo } from '../seed.js';
 import { act, getState, useParceira } from '../store.js';
@@ -18,16 +18,20 @@ const COLUNA = { codigo: 'código', endereco: 'endereço', cidade: 'cidade', bai
 /* Entregadores da planilha que o sistema não conhece: cadastrar como novo ou ligar a um motorista que já existe.
    Ligar guarda o código/nome da plataforma no motorista, então na próxima planilha ele já é reconhecido. */
 function SemCadastro({ lista, motoristas, onAplicar }) {
-  const [liga, setLiga] = useState({});
+  const sug = useMemo(() => new Map(lista.map((f) => [f.chave, parecidos(f.nome, motoristas)])), [lista, motoristas]);
+  const [mudou, setMudou] = useState({});
+  const liga = Object.fromEntries(lista.map((f) => [f.chave, mudou[f.chave] ?? sug.get(f.chave).certo?.id ?? '']));
+  const ordem = (f) => (sug.get(f.chave).certo ? 0 : sug.get(f.chave).talvez.length ? 1 : 2);
+  const ordenada = [...lista].sort((a, b) => ordem(a) - ordem(b) || b.pacotes - a.pacotes);
   const nLig = lista.filter((f) => liga[f.chave]).length;
   return (
     <div style={{ marginTop: 16 }}>
-      <p className="small"><b>{lista.length} entregador(es) da planilha ainda não estão cadastrados.</b> Se algum já trabalha com vocês em outra parceira, ligue ao cadastro dele para não duplicar a pessoa. Os outros entram como motoristas novos.</p>
+      <p className="small"><b>{lista.length} entregador(es) da planilha não foram reconhecidos pelo nome ou código.</b> Quem já está cadastrado com o nome completo vem ligado ao próprio cadastro, sem duplicar. Confira os primeiros da lista; os demais entram como novos.</p>
       <div className="list small rolagem">
-        {lista.map((f) => (
-          <div className="item" key={f.chave}><span><b>{f.nome}</b><br /><span className="muted">{num(f.pacotes)} pacote(s){f.codigos.length ? ` · ${f.codigos.join(', ')}` : ''}</span></span>
-            <select className="sel" style={{ width: 210 }} value={liga[f.chave] || ''} onChange={(e) => setLiga({ ...liga, [f.chave]: e.target.value })} aria-label={`Cadastro de ${f.nome}`}>
-              <option value="">Cadastrar como novo</option>{motoristas.filter((m) => m.ativo !== false).map((m) => <option key={m.id} value={m.id}>É o mesmo que {m.nome}</option>)}
+        {ordenada.map((f) => (
+          <div className="item" key={f.chave}><span><b>{f.nome}</b><br /><span className="muted">{num(f.pacotes)} pacote(s){f.codigos.length ? ` · ${f.codigos.join(', ')}` : ''}</span>{sug.get(f.chave).certo ? <><br /><b>Já cadastrado</b></> : sug.get(f.chave).talvez.length > 0 && <><br />Mesmo primeiro nome: {sug.get(f.chave).talvez.map((m) => m.nome).join(', ')}. É a mesma pessoa?</>}</span>
+            <select className="sel" style={{ width: 210 }} value={liga[f.chave] || ''} onChange={(e) => setMudou({ ...mudou, [f.chave]: e.target.value })} aria-label={`Cadastro de ${f.nome}`}>
+              <option value="">Cadastrar como novo</option>{motoristas.map((m) => <option key={m.id} value={m.id}>É o mesmo que {m.nome}{m.ativo === false ? ' (desligado)' : ''}</option>)}
             </select></div>
         ))}
       </div>

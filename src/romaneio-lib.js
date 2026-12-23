@@ -66,6 +66,17 @@ export function limparNome(s) {
 }
 export const chaveNome = (s) => norm(limparNome(s));
 
+/* O entregador da planilha já está cadastrado com o nome escrito de outro jeito? (a plataforma põe a cidade junto: "FULANO DE TAL (SULINA)")
+   certo: nome completo igual, já vem marcado na tela · talvez: só o primeiro nome bate, a pessoa decide */
+const partes = (s) => chaveNome(s).split(' ').filter((p) => p && !PARTICULAS.has(p));
+export function parecidos(nome, motoristas) {
+  const inteiro = new Set(partes(nome)), semCidade = partes(String(nome).split('(')[0]).join(' ');
+  const certos = motoristas.filter((m) => { const p = partes(m.nome); return (p.length >= 2 && p.join(' ') === semCidade) || (p.length >= 3 && p.every((x) => inteiro.has(x))); });
+  if (certos.length === 1) return { certo: certos[0], talvez: [] };
+  const primeiro = semCidade.split(' ')[0];
+  return { certo: null, talvez: certos.length ? certos : motoristas.filter((m) => partes(m.nome)[0] === primeiro) };
+}
+
 /* "FRANCISCO BELTRAO" e "Francisco Beltrão" viram a mesma cidade (fica a forma melhor escrita) */
 function cidadesCanonicas(linhas, col) {
   const por = new Map();

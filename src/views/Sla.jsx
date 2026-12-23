@@ -106,7 +106,7 @@ function Reporte({ ir }) {
       </div>
       {avisos.length > 0 && <div className="card" role="status" style={{ padding: 12, borderColor: 'var(--ac)', marginBottom: 12 }}><b className="small">Atenção: o que está fora dos números</b><ul className="small" style={{ margin: '6px 0 0 18px', padding: 0 }}>{avisos.map((x) => <li key={x}>{x}</li>)}</ul></div>}
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}><button className="btn sm" onClick={pdfSla}><Icon n="print" size={16} /> SLA do período (PDF)</button><button className="btn sm" onClick={pdfDescontos}><Icon n="print" size={16} /> Descontos por dia (PDF)</button></div>
-      {S.ajustes.reducaoAtraso?.ativo ? null : <p className="small muted">O desconto por meta do dia está <b>desligado</b>{parc ? ` para ${parc}` : ''}. Ligue em Ajustes{parc ? ' → Empresas' : ' → Desconto por meta do dia'}.</p>}
+      {S.ajustes.reducaoAtraso?.ativo ? null : <p className="small muted">O desconto por meta do dia está <b>desligado</b>{parc ? ` para ${parc}` : ''}. Ligue em Ajustes{parc ? ' → Parceiras' : ' → Desconto por meta do dia'}.</p>}
       {semPrazo && <p className="small muted">Prazo por cidade ainda não cadastrado: todas as cidades contam como D + 0 (vence no dia do carregamento). <button className="btn sm" onClick={() => ir?.('ajustes')}>Cadastrar prazos</button></p>}
       <div className="grid g3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', margin: '10px 0' }}>
         <div className="card"><div className="k-l">Performance</div><div className="k-v">{tot.carregados ? pctFmt(tot.performance) : '—'}</div></div>

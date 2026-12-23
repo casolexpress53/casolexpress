@@ -120,7 +120,7 @@ export default function Comissao() {
         <H2>O que fica para a empresa nesta quinzena</H2>
         {dados.receita > 0 ? (
           <div className="list"><div className="item"><span>{parc ? `${parc} paga` : 'As parceiras pagam'}</span><b>{brl(dados.receita)}</b></div><div className="item"><span>Vai para os motoristas</span><b>− {brl(totalLiq + acertos.reduce((t, a) => t + a.totalDesc, 0))}</b></div><div className="item"><span>Fica para a empresa</span><b>{brl(dados.receita - totalLiq - acertos.reduce((t, a) => t + a.totalDesc, 0))}</b></div></div>
-        ) : <p className="muted small">Informe quanto cada parceira paga por pacote em Ajustes, em Empresas. Assim o sistema mostra quanto entrou, quanto vai para os motoristas e quanto sobra.</p>}
+        ) : <p className="muted small">Informe quanto cada parceira paga por pacote em Ajustes, em Parceiras. Assim o sistema mostra quanto entrou, quanto vai para os motoristas e quanto sobra.</p>}
       </div>
 
       <div className="card">
