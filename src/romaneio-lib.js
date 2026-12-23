@@ -32,7 +32,23 @@ function detectarEndereco(linhas, cab, usadas) {
   return nota >= 0.4 ? melhor : null;
 }
 
+/*
+  Planilhas da operação DS (AM e iMile usam o mesmo sistema). Reconhecidas pelo cabeçalho, porque os nomes genéricos enganam
+  ("Driver Id" não é o nome do entregador; "Destination Zipcode" não é o destinatário).
+  - Estoque do motorista: tem endereço; "deliveryTime" é a hora em que o pacote saiu para entrega (não a da entrega).
+  - Monitoramento de inventário: não tem endereço; a última leitura diz se o pacote saiu para entrega, está na base ou foi devolvido.
+*/
+const FORMATOS = [
+  { formato: 'estoque', titulo: 'Estoque do motorista', exige: ['waybillNo', 'deliveryDaName'], m: { codigo: 'waybillNo', entregador: 'deliveryDaName', codEntregador: 'deliveryDaCode', endereco: 'consigneeAddress', bairro: 'consigneeArea', cidade: 'consigneeCity', situacao: 'status', carregadoEm: 'deliveryTime' } },
+  { formato: 'monitoramento', titulo: 'Monitoramento de inventário', exige: ['Waybill No', 'Last scan type'], m: { codigo: 'Waybill No', entregador: 'Driver Name', codEntregador: 'Driver Id', endereco: 'Consignee Address', cidade: 'Destination City', situacao: 'Waybill Status', leitura: 'Last scan type', carregadoEm: 'Last scan time' } },
+];
+export const familia = (formato) => (formato && formato !== 'padrao' ? 'ds' : 'padrao');
+export const TITULO_FORMATO = Object.fromEntries(FORMATOS.map((f) => [f.formato, f.titulo]));
+
 export function mapear(linhas) {
+  const colunas = new Set(Object.keys(linhas[0] || {}));
+  const conhecido = FORMATOS.find((f) => f.exige.every((c) => colunas.has(c)));
+  if (conhecido) return { ...Object.fromEntries(Object.entries(conhecido.m).filter(([, c]) => colunas.has(c))), formato: conhecido.formato };
   const cab = Object.keys(linhas[0] || {}), usadas = new Set(), m = {};
   for (const [k, rx] of COL) { const c = cab.find((x) => !usadas.has(x) && rx.test(norm(x))); if (c) { m[k] = c; usadas.add(c); } }
   // a J&T põe o endereço numa coluna chamada "Complemento" (às vezes só "Centro" ou o nome do local, sem "Rua"):
@@ -46,7 +62,7 @@ export function mapear(linhas) {
 const PARTICULAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
 export function limparNome(s) {
   const t = String(s ?? '').trim().replace(/^[A-Za-z]\s+(?=\S{2,})/, '').replace(/\s+/g, ' ');
-  return t.toLowerCase().split(' ').map((p, i) => (i && PARTICULAS.has(p) ? p : p.charAt(0).toUpperCase() + p.slice(1))).join(' ');
+  return t.toLowerCase().split(' ').map((p, i) => (i && PARTICULAS.has(p) ? p : p.replace(/(^|[(\-/])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()))).join(' ');
 }
 export const chaveNome = (s) => norm(limparNome(s));
 
@@ -82,33 +98,42 @@ export function analisar(linhas, S, empresaId, data) {
   }
   // pacotes que já estão no sistema (mesma empresa, de qualquer dia: um pacote de ontem que segue pendente não duplica):
   // em vez de ignorar, atualizam a parada (entrega, motorista)
-  const existentes = new Map();
+  const existentes = new Map(), deOutra = new Map();   // deOutra: o pacote já está em OUTRA parceira (importar de novo pagaria duas vezes)
   const romPor = new Map(S.romaneios.map((x) => [x.id, x]));
   for (const p of S.paradas) {
     const r = romPor.get(p.romaneioId);
-    if (r && r.empresaId === empresaId) for (const c of p.pacotes) existentes.set(c, p);
+    if (r) for (const c of p.pacotes) (r.empresaId === empresaId ? existentes : deOutra).set(c, r.empresaId === empresaId ? p : r.empresaId);
   }
   const cidades = m.cidade ? cidadesCanonicas(linhas, m.cidade) : new Map();
-  const porNome = new Map(S.motoristas.map((x) => [chaveNome(x.nome), x]));
+  // o código do entregador na plataforma vale mais do que o nome (lá o nome traz a cidade junto: "FULANO (PALMAS)")
+  const porNome = new Map(), porCodigo = new Map();
+  for (const x of S.motoristas) { porNome.set(chaveNome(x.nome), x); for (const a of x.apelidos || []) if (!porNome.has(a)) porNome.set(a, x); for (const c of x.codigos || []) porCodigo.set(c, x); }
+  const enderecos = new Map(), noutra = new Map(); let foraDaBase = 0;
   const vistos = new Set(), vistosEx = new Set(), grupos = new Map(), faltam = new Map();
   const info = new Map();   // paradaId -> pacotes dela que aparecem na planilha, com o entregador e a situação de lá
   let repetidos = 0, entreguesPlat = 0, jaExistiam = 0;
   for (const l of linhas) {
     const cod = String(l[m.codigo] ?? '').trim();
     if (!cod) continue;
+    if (!existentes.has(cod) && deOutra.has(cod)) { noutra.set(cod, deOutra.get(cod)); continue; }
+    const leitura = m.leitura ? norm(l[m.leitura]) : '';
+    // ainda em trânsito ou já em devolução: não está com a Casol para entregar
+    if (m.leitura && !existentes.has(cod) && (/transito/.test(norm(l[m.situacao])) || /devolucao/.test(leitura))) { foraDaBase++; continue; }
     const endBruto = String(l[m.endereco] ?? '').trim();
     const end = endBruto || `Endereço não informado · ${cod}`;   // não perde o pacote: cada um vira uma parada própria
     const nomeEnt = m.entregador ? String(l[m.entregador] ?? '').trim() : '';
-    const mo = nomeEnt ? porNome.get(chaveNome(nomeEnt)) : null;
-    if (nomeEnt && !mo) faltam.set(chaveNome(nomeEnt), limparNome(nomeEnt));
+    const codEnt = m.codEntregador ? String(l[m.codEntregador] ?? '').trim() : '';
+    const mo = porCodigo.get(codEnt) || (nomeEnt ? porNome.get(chaveNome(nomeEnt)) : null);
+    if (nomeEnt && !mo) { const k = chaveNome(nomeEnt), f = faltam.get(k) || { chave: k, nome: limparNome(nomeEnt), codigos: [], pacotes: 0 }; f.pacotes++; if (codEnt && !f.codigos.includes(codEnt)) f.codigos.push(codEnt); faltam.set(k, f); }
     const entregue = m.situacao ? foiEntregue(l[m.situacao]) : false;
-    const carga = m.carregadoEm ? instante(l[m.carregadoEm], '') : null;   // quando o pacote foi carregado
+    const carga = m.carregadoEm && (!m.leitura || /rota de entrega/.test(leitura)) ? instante(l[m.carregadoEm], '') : null;   // quando o pacote foi carregado
     const dia = carga ? diaBR(carga) : data;                               // o dia da rota é o dia do carregamento
     const ex = existentes.get(cod);
     if (ex) {
       if (vistosEx.has(cod)) { repetidos++; continue; }
       vistosEx.add(cod); jaExistiam++;
-      const lista = info.get(ex.id) || []; lista.push({ cod, dia, carga, mid: mo?.id || null, entregue, baixaEm: entregue ? instante(m.horaEntrega ? l[m.horaEntrega] : '', data) : null }); info.set(ex.id, lista);
+      if (endBruto && ex.pacotes.length === 1 && ex.endereco.startsWith('Endereço não informado')) enderecos.set(ex.id, { endereco: endBruto, ...(m.bairro && !ex.bairro ? { bairro: String(l[m.bairro] ?? '').trim() } : {}) });
+      const lista = info.get(ex.id) || []; lista.push({ cod, dia: carga || !m.leitura ? dia : null, carga, mid: mo?.id || null, entregue, baixaEm: entregue ? instante(m.horaEntrega ? l[m.horaEntrega] : '', data) : null }); info.set(ex.id, lista);
       continue;
     }
     if (vistos.has(cod)) { repetidos++; continue; }
@@ -150,16 +175,22 @@ export function analisar(linhas, S, empresaId, data) {
       if (it) {
         if (mid !== (p.motoristaId || null)) { if (p.motoristaId) { reatribuidos++; const t = `${nomeDe.get(p.motoristaId) || '—'} → ${nomeDe.get(mid) || '—'}`; trocas.set(t, (trocas.get(t) || 0) + 1); } else motoristasAtribuidos++; }
         if (!jaEnt && it.entregue) entregasAtualizadas++;
-        if (it.dia !== diaAtual) { redatados++; diasMovidos.set(it.dia, (diasMovidos.get(it.dia) || 0) + 1); }
+        if (it.dia && it.dia !== diaAtual) { redatados++; diasMovidos.set(it.dia, (diasMovidos.get(it.dia) || 0) + 1); }
       }
     }
     const gs = [...grupos2.values()];
     const igual = gs.length === 1 && gs[0].motoristaId === (p.motoristaId || null) && gs[0].status === p.status && gs[0].dia === diaAtual && (!!p.carregadoEm || !gs[0].carregadoEm);
     if (!igual) atualizacoes.push({ tipo: 'reparticionar', paradaId: id, grupos: gs });
   }
+  for (const [paradaId, dados] of enderecos) atualizacoes.push({ tipo: 'endereco', paradaId, dados });
+  // pendentes desta parceira que saíram do estoque: entregues ou devolvidos, a planilha não diz qual (só aviso, não muda nada)
+  let sumiram = 0;
+  if (m.formato) for (const [c, p] of existentes) if (p.status === 'pendente' && !vistosEx.has(c)) sumiram++;
+  const outras = new Map(); for (const id of noutra.values()) outras.set(id, (outras.get(id) || 0) + 1);
   const paradas = [...grupos.values()];
   return {
     paradas, pacotes: vistos.size, repetidos, jaExistiam, atualizacoes, entregasAtualizadas, motoristasAtribuidos, reatribuidos, redatados, diasMovidos: [...diasMovidos.entries()].sort((x, y) => x[0].localeCompare(y[0])), trocas: [...trocas.entries()].sort((x, y) => y[1] - x[1]), entreguesPlat, atribuidas: paradas.filter((p) => p.motoristaId).length,
-    semCad: [...faltam.values()], colunas: m,
+    semCad: [...faltam.values()].sort((a, b) => b.pacotes - a.pacotes), colunas: m, formato: m.formato || 'padrao',
+    foraDaBase, sumiram, enderecosCompletados: enderecos.size, semEndereco: paradas.filter((p) => p.endereco.startsWith('Endereço não informado')).length, noutra: [...outras.entries()],
   };
 }

@@ -1,4 +1,5 @@
 import { descontoAtraso } from './atraso.js';
+import { escopos } from './parceiras.js';
 /* ---------- formatação e datas ---------- */
 export const brl = (c = 0) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const num = (n = 0) => n.toLocaleString('pt-BR');
@@ -145,6 +146,17 @@ export const descontosManuais = (S, m, ini, fim) => S.acertos.filter((a) => a.mo
 
 /* Quanto custa cada motorista no período (por pacote, ou salário fixo proporcional aos dias). */
 export function custoMotoristas(S, ini, fim, porMotorista, soMotorista = '') {
+  // várias parceiras: soma uma a uma, cada qual com o seu valor por pacote e a sua regra de desconto
+  if (!S.escopo && S.empresas.length) {
+    const por = {}, det = {}; let total = 0;
+    for (const e of escopos(S)) {
+      const c = custoMotoristas(e, ini, fim, metricas(e, { ini, fim, motoristaId: soMotorista }).porMotorista, soMotorista);
+      total += c.total;
+      for (const [id, v] of Object.entries(c.por)) por[id] = (por[id] || 0) + v;
+      for (const [id, d] of Object.entries(c.det)) { const t = (det[id] ||= { bruto: 0, descMeta: 0, descManual: 0, liquido: 0 }); for (const k of Object.keys(t)) t[k] += d[k]; }
+    }
+    return { por, total, det };
+  }
   const dias = Math.min(diasEntre(ini, fim) + 1, 30);
   const por = {}, det = {}; let total = 0;
   for (const m of S.motoristas) {
@@ -194,11 +206,12 @@ export function quinzenasComOperacao(S) {
 
 /* Comissões geradas pelas entregas que ainda não foram aprovadas/pagas. */
 export function comissoesAbertas(S) {
+  if (!S.escopo && S.empresas.length) return escopos(S).flatMap(comissoesAbertas);   // cada parceira tem o seu acerto
   const lista = [];
   for (const q of quinzenasComOperacao(S)) {
     for (const m of S.motoristas) {
       const a = acertoQuinzena(S, m, q);
-      if (a.liquido > 0 && !a.aprovado) lista.push({ ...a, q });
+      if (a.liquido > 0 && !a.aprovado) lista.push({ ...a, q, empresaId: S.escopo });
     }
   }
   return lista;

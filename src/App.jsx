@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { demoBloqueado, sair, sessaoAtual, temServidor } from './auth.js';
 import Login from './Login.jsx';
-import { encerrarServidor, iniciarServidor, useStore } from './store.js';
+import { definirParceira, encerrarServidor, iniciarServidor, useParceira, useStore } from './store.js';
 import { aguardarGravacao, limparAviso, temPendencia, useAviso, useSyncStatus } from './sync.js';
 import { logoRedonda, useTema } from './theme.js';
 import { ids_ABAS } from './equipe.js';
@@ -36,6 +36,22 @@ const NAV = [
   ['rastreador', 'Rastreador', 'Veículos e integração com rastreamento', 'pin', Rastreador],
   ['ajustes', 'Ajustes', 'Motoristas, valores e prazos', 'sliders', Ajustes],
 ];
+/* telas em que a parceira do topo separa os números. Em SLA e Comissão não existe "todas": cada parceira tem a sua regra e o seu acerto. */
+const COM_PARCEIRA = { painel: true, romaneio: true, entregas: true, ajustes: true, sla: false, comissao: false };
+
+function SeletorParceira({ aba }) {
+  const todas = COM_PARCEIRA[aba];
+  const { G, emp } = useParceira(!todas);
+  if (todas === undefined || G.empresas.length < 2) return null;
+  return (
+    <div className="parceiras" role="group" aria-label="Parceira">
+      {[...(todas ? [{ id: '', nome: 'Todas' }] : []), ...G.empresas].map((e) => (
+        <button key={e.id} type="button" className={emp === e.id ? 'on' : ''} aria-pressed={emp === e.id} onClick={() => definirParceira(e.id)}>{e.nome}</button>
+      ))}
+    </div>
+  );
+}
+
 const K_SESSAO = 'casol_sessao';
 const K_ABA = 'casol_aba';
 const K_MENU = 'casol_menu';
@@ -147,7 +163,7 @@ export default function App() {
   const nav = sessao.papel === 'operador'
     ? [...NAV.filter((n) => ids_ABAS.includes(n[0]) && (sessao.abas || []).includes(n[0])), ['meuponto', 'Meu ponto', 'Bata o seu ponto e veja o seu mês', 'clock', PontoColab]]
     : NAV;
-  const [, titulo, sub, , Tela] = nav.find((n) => n[0] === aba) || nav[0];
+  const [abaAtual, titulo, sub, , Tela] = nav.find((n) => n[0] === aba) || nav[0];
   return (
     <>
       {Aviso}
@@ -170,6 +186,7 @@ export default function App() {
           <div><h1>{titulo}</h1><p>{sub}</p></div>
           <div className="tools">{Status}{Toggle}</div>
         </header>
+        <SeletorParceira aba={abaAtual} />
         <ErroTela key={titulo}><Suspense fallback={Carregando}><Tela ir={setAba} /></Suspense></ErroTela>
       </main>
     </>

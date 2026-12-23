@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { acertoQuinzena, brl, dataBR, diaLocal, horaLocal, hoje, num, OCORRENCIAS, quinzena, quinzenaAnterior, STATUS } from '../lib.js';
 import { act, useStore } from '../store.js';
+import { donaDoAcerto, escopo } from '../parceiras.js';
 import { temServidor } from '../auth.js';
 import { avaliarSla, STATUS_SLA } from '../sla.js';
 import { Chips, Icon, Modal, Vazio } from '../ui.jsx';
@@ -166,6 +167,18 @@ export default function Motorista({ modo = 'dono', motoristaId }) {
   const m = S.motoristas.find((x) => x.id === id);
   const h = hoje();
 
+  /* parceiras em que este motorista tem pacote ou acerto: extrato e metas são separados por parceira */
+  const [parc, setParc] = useState('');
+  const empDoRom = useMemo(() => new Map(S.romaneios.map((r) => [r.id, r.empresaId])), [S.romaneios]);
+  const minhas = useMemo(() => {
+    const ids = new Set(S.acertos.filter((a) => a.motoristaId === id).map((a) => donaDoAcerto(S, a)));
+    for (const p of S.paradas) if (p.motoristaId === id) ids.add(empDoRom.get(p.romaneioId));
+    return S.empresas.filter((e) => ids.has(e.id));
+  }, [S, id, empDoRom]);
+  const nomeE = useMemo(() => new Map(minhas.map((e) => [e.id, e.nome || 'Parceira'])), [minhas]);
+  const E = escopo(S, minhas.some((e) => e.id === parc) ? parc : minhas[0]?.id);
+  const mE = E.motoristas.find((x) => x.id === id) || m;       // com o valor por pacote desta parceira
+
   const dados = useMemo(() => {
     const meus = S.paradas.filter((p) => p.motoristaId === id && (p.status === 'pendente' || diaLocal(p.baixaEm) === h));
     const pend = meus.filter((p) => p.status === 'pendente');
@@ -186,7 +199,7 @@ export default function Motorista({ modo = 'dono', motoristaId }) {
   if (!m) return <div className="card"><Vazio titulo="Motorista não encontrado" texto="Peça ao administrador para conferir o seu cadastro." /></div>;
 
   const q = quinzena(h);
-  const sla = avaliarSla(S, m, h.slice(0, 8) + '01', h);
+  const sla = avaliarSla(E, mE, h.slice(0, 8) + '01', h);
 
   return (
     <div className="stack">
@@ -196,6 +209,8 @@ export default function Motorista({ modo = 'dono', motoristaId }) {
       <div className="phone">
         <div className="row between"><div><p className="k-l">Olá,</p><b style={{ font: 'italic 800 22px var(--f1)', textTransform: 'uppercase' }}>{m.nome}</b></div></div>
         <div style={{ margin: '14px 0' }}><Chips valor={aba} onChange={setAba} opcoes={modo === 'motorista' && temServidor ? [['rota', 'Minha rota'], ['extrato', 'Meu extrato'], ['metas', 'Meu SLA'], ['notas', 'Notas fiscais']] : [['rota', 'Minha rota'], ['extrato', 'Meu extrato'], ['metas', 'Meu SLA'], ['notas', 'Notas fiscais']]} /></div>
+
+        {minhas.length > 1 && (aba === 'extrato' || aba === 'metas') && <div className="parceiras" role="group" aria-label="Parceira">{minhas.map((e) => <button key={e.id} type="button" className={E.escopo === e.id ? 'on' : ''} aria-pressed={E.escopo === e.id} onClick={() => setParc(e.id)}>{nomeE.get(e.id)}</button>)}</div>}
 
         {aba === 'rota' ? (<>
           {modo === 'motorista' && temServidor && <button className="btn" style={{ marginBottom: 12 }} onClick={() => setAba('notas')}><Icon n="upload" size={18} /> Enviar nota fiscal</button>}
@@ -207,7 +222,7 @@ export default function Motorista({ modo = 'dono', motoristaId }) {
             <Rec key={cid} id={`rota-${cid}`} titulo={<><b>{cid}</b> · {ps.length} parada(s) pendente(s)</>}>
               {ps.slice(0, lim).map((p) => (
                 <div className="stop" key={p.id}>
-                  <b>{p.endereco}</b>
+                  <b>{p.endereco}</b>{minhas.length > 1 && <span className="tag" style={{ justifySelf: 'start' }}>{nomeE.get(empDoRom.get(p.romaneioId))}</span>}
                   <span className="muted small">{[p.bairro, p.cliente].filter(Boolean).join(' · ')} · {p.pacotes.length} pacote(s)</span>
                   <div className="row" style={{ marginTop: 10 }}>
                     <button className="btn ac sm" onClick={() => baixar(p, 'entregue')}><Icon n="check" size={16} /> Entregue</button>
@@ -236,7 +251,7 @@ export default function Motorista({ modo = 'dono', motoristaId }) {
           <MinhasNotas m={m} previa={!(modo === 'motorista' && temServidor)} />
         ) : aba === 'metas' ? (
           <div className="stack">
-            <MeuReporte m={m} S={S} />
+            <MeuReporte m={mE} S={E} />
             <h3 style={{ font: 'italic 700 16px var(--f1)', textTransform: 'uppercase', marginTop: 8 }}>Metas do mês</h3>
             <p className="small muted">Suas metas neste mês (até hoje). Só contam pacotes com baixa.</p>
             {sla.regras.length === 0 ? <p className="muted">Nenhuma meta definida para você.</p> : sla.regras.map((r) => (
@@ -248,7 +263,7 @@ export default function Motorista({ modo = 'dono', motoristaId }) {
             {sla.regras.length > 0 && <span className={`tag ${STATUS_SLA[sla.status][0]}`}>{STATUS_SLA[sla.status][1]}</span>}
           </div>
         ) : (
-          <Extrato m={m} S={S} q={q} />
+          <Extrato m={mE} S={E} q={q} />
         )}
       </div>
 

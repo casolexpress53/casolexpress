@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { temServidor } from './auth.js';
 import { definirFechamento, uid } from './lib.js';
+import { donaDoAcerto, escopo, principalId } from './parceiras.js';
 import * as sync from './sync.js';
 
 /*
@@ -98,6 +99,23 @@ export function encerrarServidor(manter = false) {
 const emServidor = () => temServidor;
 export const useStore = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => state);
 
+/* ----- parceira escolhida no topo ('' = todas). Vale para todas as telas e fica lembrada neste navegador. ----- */
+const K_PARC = 'casol_parceira';
+let parceira = (() => { try { return localStorage.getItem(K_PARC) || ''; } catch { return ''; } })();
+const subsParc = new Set();
+export function definirParceira(id) { parceira = id || ''; try { localStorage.setItem(K_PARC, parceira); } catch { /* sem storage */ } subsParc.forEach((f) => f()); }
+/* Devolve { G: tudo, S: só a parceira escolhida, emp: id ou '' }. Com `obrigatoria`, "todas" vira a principal (telas de pagamento e SLA). */
+export function useParceira(obrigatoria = false) {
+  const G = useStore();
+  const esc = useSyncExternalStore((f) => { subsParc.add(f); return () => subsParc.delete(f); }, () => parceira);
+  const valida = G.empresas.some((e) => e.id === esc) ? esc : '';
+  const emp = valida || (obrigatoria || G.empresas.length === 1 ? principalId(G) || G.empresas[0]?.id || '' : '');
+  return { G, emp, S: escopo(G, emp) };
+}
+
+/* nome da parceira na descrição do caixa (só quando há mais de uma) */
+const sufixo = (id) => { const e = getState().empresas; return e.length > 1 ? ` · ${e.find((x) => x.id === id)?.nome || ''}` : ''; };
+
 export const act = {
   /* Com dados reais, estas duas apagariam/sobrescreveriam a nuvem: ficam travadas. */
   limpar: () => { if (emServidor()) throw new Error('Bloqueado: com dados reais não é possível apagar tudo.'); setState(() => vazio()); },
@@ -106,6 +124,13 @@ export const act = {
   upd: (col, id, patch) => setState((s) => ({ ...s, [col]: s[col].map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
   del: (col, id) => setState((s) => ({ ...s, [col]: s[col].filter((x) => x.id !== id) })),
   ajustes: (patch) => setState((s) => ({ ...s, ajustes: { ...s.ajustes, ...patch } })),
+
+  /* Da segunda parceira em diante tudo é separado: valor por pacote próprio e desconto por meta desligado até o dono ligar. */
+  novaEmpresa: (d) => act.add('empresas', getState().empresas.length ? { ...d, separada: true, descontoMeta: false } : d),
+  valorMotorista: (id, empresaId, valor) => {
+    const s = getState(), m = s.motoristas.find((x) => x.id === id);
+    if (empresaId === principalId(s)) act.upd('motoristas', id, { valor }); else act.upd('motoristas', id, { valores: { ...m.valores, [empresaId]: valor } });
+  },
 
   baixar: (id, status, gps) => {
     act.upd('paradas', id, { status, baixaEm: new Date().toISOString(), gps: gps || null });
@@ -131,8 +156,12 @@ export const act = {
       if (!id) { id = uid(); novosRom.set(dia, id); romaneios = [...romaneios, { id, empresaId, data: dia, arquivo, finalizado: false }]; }
       return id;
     };
+    // endereço que faltava (uma planilha sem endereço foi importada antes): completa de uma vez só
+    const enderecos = new Map(atualizacoes.filter((o) => o.tipo === 'endereco').map((o) => [o.paradaId, o.dados]));
+    if (enderecos.size) ps = ps.map((x) => (enderecos.has(x.id) ? { ...x, ...enderecos.get(x.id) } : x));
     for (const op of atualizacoes) {
-      const p = ps.find((x) => x.id === op.paradaId); if (!p || op.tipo !== 'reparticionar') continue;
+      if (op.tipo !== 'reparticionar') continue;
+      const p = ps.find((x) => x.id === op.paradaId); if (!p) continue;
       const gs = op.grupos, keeper = gs.reduce((a, g) => (g.codigos.length > a.codigos.length ? g : a), gs[0]);   // o maior grupo continua sendo a parada original
       const estado = (g) => ({ pacotes: g.codigos, motoristaId: g.motoristaId, status: g.status, baixaEm: g.baixaEm, ...(g.carregadoEm ? { carregadoEm: g.carregadoEm } : {}), romaneioId: g.dia && g.dia !== dataDe.get(p.romaneioId) ? romPara(g.dia, false) : p.romaneioId });
       const novos = gs.filter((g) => g !== keeper).map((g) => ({ ...p, id: uid(), ...estado(g) }));
@@ -143,27 +172,27 @@ export const act = {
     return { ...s, romaneios, paradas: [...ps, ...novas] };
   }),
   excluirRomaneio: (id) => setState((s) => ({ ...s, romaneios: s.romaneios.filter((r) => r.id !== id), paradas: s.paradas.filter((p) => p.romaneioId !== id) })),
-  distribuir: (cidade, motoristaId) => setState((s) => ({
-    ...s, paradas: s.paradas.map((p) => (!p.motoristaId && (p.cidade || 'Sem cidade') === cidade && p.status === 'pendente' ? { ...p, motoristaId } : p)),
-  })),
+  distribuir: (cidade, motoristaId, empresaId = '') => setState((s) => { const roms = new Set(s.romaneios.filter((r) => !empresaId || r.empresaId === empresaId).map((r) => r.id)); return {
+    ...s, paradas: s.paradas.map((p) => (!p.motoristaId && roms.has(p.romaneioId) && (p.cidade || 'Sem cidade') === cidade && p.status === 'pendente' ? { ...p, motoristaId } : p)),
+  }; }),
 
   /* acerto quinzenal: cria o registro na primeira alteração */
-  acertoGarantir: (motoristaId, q) => {
+  acertoGarantir: (motoristaId, q, empresaId) => {
     const s = getState();
-    const ex = s.acertos.find((a) => a.motoristaId === motoristaId && a.ini === q.ini);
+    const ex = s.acertos.find((a) => a.motoristaId === motoristaId && a.ini === q.ini && donaDoAcerto(s, a) === empresaId);
     if (ex) return ex.id;
-    return act.add('acertos', { motoristaId, ini: q.ini, fim: q.fim, descontos: [], aprovadoEm: null, lancId: null });
+    return act.add('acertos', { empresaId, motoristaId, ini: q.ini, fim: q.fim, descontos: [], aprovadoEm: null, lancId: null });
   },
-  descontoAdd: (motoristaId, q, desc, valor) => {
-    const id = act.acertoGarantir(motoristaId, q);
+  descontoAdd: (motoristaId, q, desc, valor, empresaId) => {
+    const id = act.acertoGarantir(motoristaId, q, empresaId);
     setState((s) => ({ ...s, acertos: s.acertos.map((a) => (a.id === id ? { ...a, descontos: [...a.descontos, { id: uid(), desc, valor }] } : a)) }));
   },
   descontoDel: (acertoId, dId) => setState((s) => ({ ...s, acertos: s.acertos.map((a) => (a.id === acertoId ? { ...a, descontos: a.descontos.filter((d) => d.id !== dId) } : a)) })),
-  aprovar: (motoristaId, q, liquido, nome, hojeISO, snap = null) => {
-    const id = act.acertoGarantir(motoristaId, q);
+  aprovar: (motoristaId, q, liquido, nome, hojeISO, snap, empresaId) => {
+    const id = act.acertoGarantir(motoristaId, q, empresaId);
     const lancId = act.add('lancamentos', {
       data: hojeISO, tipo: 'saida', categoria: 'Comissão de motorista', pago: true, venc: hojeISO, origem: 'comissao',
-      descricao: `Acerto ${nome} · ${q.ini.slice(8)}/${q.ini.slice(5, 7)} a ${q.fim.slice(8)}/${q.fim.slice(5, 7)}`, valor: liquido,
+      descricao: `Acerto ${nome}${sufixo(empresaId)} · ${q.ini.slice(8)}/${q.ini.slice(5, 7)} a ${q.fim.slice(8)}/${q.fim.slice(5, 7)}`, valor: liquido,
     });
     act.upd('acertos', id, { aprovadoEm: new Date().toISOString(), lancId, snap });   // snap: valores no momento do pagamento (não mudam se a regra mudar depois)
   },
@@ -182,7 +211,7 @@ export const act = {
     if (!reg?.snap || !(valor > 0)) return;
     const lancId = act.add('lancamentos', {
       data: hojeISO, tipo: 'saida', categoria: 'Comissão de motorista', pago: true, venc: hojeISO, origem: 'comissao',
-      descricao: `Complemento ${nome} · ${q.ini.slice(8)}/${q.ini.slice(5, 7)} a ${q.fim.slice(8)}/${q.fim.slice(5, 7)}`, valor,
+      descricao: `Complemento ${nome}${sufixo(donaDoAcerto(getState(), reg))} · ${q.ini.slice(8)}/${q.ini.slice(5, 7)} a ${q.fim.slice(8)}/${q.fim.slice(5, 7)}`, valor,
     });
     act.upd('acertos', acertoId, {
       snap: { pacotes: vivo.pacotes, bruto: vivo.bruto, descAtraso: vivo.descAtraso, totalDesc: vivo.totalDesc, liquido: reg.snap.liquido + valor },

@@ -3,7 +3,7 @@ import { horaBR, hojeBRT, reporteHxH } from '../hxh.js';
 import { brl, dataBR, num, PERIODOS, periodo, valorMotorista } from '../lib.js';
 import { descontoAtraso, regraAtraso, resumoMeta } from '../atraso.js';
 import { avaliarSla, METRICAS_SLA, STATUS_SLA, temAlgumaMeta } from '../sla.js';
-import { act, souDono, useStore } from '../store.js';
+import { act, souDono, useParceira } from '../store.js';
 import { Chips, Icon, Vazio } from '../ui.jsx';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
 import AtrasoDias from '../components/AtrasoDias.jsx';
@@ -66,7 +66,8 @@ function Ofensores({ S, linhas, pont, P }) {
 
 /* Reporte Hora a Hora por motorista, no mesmo formato da planilha de controle da Casol */
 function Reporte({ ir }) {
-  const S = useStore();
+  const { G, S } = useParceira(true);
+  const parc = G.empresas.length > 1 ? S.empresas[0]?.nome : '';
   const hoje = hojeBRT();
   const ultimo = useMemo(() => S.romaneios.map((r) => r.data).filter((d) => d <= hoje).sort().pop() || hoje, [S.romaneios, hoje]);
   const [modo, setModo] = useState('dia');
@@ -77,11 +78,11 @@ function Reporte({ ir }) {
   const { linhas, tot } = useMemo(() => reporteHxH(S, P.ini, P.fim, hoje), [S, P.ini, P.fim, hoje]);
   const pont = useMemo(() => { const o = {}; let ab = 0, desc = 0, fech = 0; for (const l of linhas) { const m = S.motoristas.find((x) => x.id === l.motoristaId); if (!m) continue; const q = resumoMeta(S, m, P.ini, P.fim); o[l.motoristaId] = q; ab += q.abaixo; fech += q.fechados; desc += q.desconto; } return { por: o, ab, fech, desc }; }, [S, linhas, P.ini, P.fim]);
   const regraG = S.ajustes.reducaoAtraso?.ativo ? S.ajustes.reducaoAtraso : null;
-  const sub = `${dataBR(P.ini)} a ${dataBR(P.fim)}`;
+  const sub = `${dataBR(P.ini)} a ${dataBR(P.fim)}${parc ? ` · ${parc}` : ''}`;
   /* PDFs: TODOS os motoristas (os sem pacotes no período aparecem zerados) e avisos do que ficou de fora. */
   const avisos = avisosPeriodo(S, P.ini, P.fim);
   const pdfSla = () => gerarPdf({
-    titulo: 'SLA dos motoristas', subtitulo: sub, arquivo: `sla-${P.ini}-${P.fim}.pdf`,
+    titulo: 'SLA dos motoristas', subtitulo: sub, arquivo: `sla-${parc ? `${parc}-` : ''}${P.ini}-${P.fim}.pdf`,
     colunas: ['Motorista', 'Carregados', 'Entregue', 'Vence hoje', 'No prazo', 'Fora do prazo', 'Performance', 'Dias abaixo da meta', 'Desconto'],
     linhas: S.motoristas.map((m) => {
       const l = linhas.find((x) => x.motoristaId === m.id), q = pont.por[m.id], nome = m.nome + (m.ativo === false ? ' (desligado)' : '');
@@ -91,7 +92,7 @@ function Reporte({ ir }) {
     resumo: [['Motoristas no relatório', num(S.motoristas.length)], ['Performance geral', tot.carregados ? pctFmt(tot.performance) : '—'], ['Carregados', num(tot.carregados)], ['Entregues', num(tot.ent)], ['Total descontado', brl(pont.desc)]],
     nota: [textoAvisos(avisos), 'Performance = entregues ÷ carregados. Dias abaixo da meta: pacotes entregues até o horário de corte ÷ carregados no dia, abaixo da meta definida em Ajustes.'].filter(Boolean).join('\n\n'),
   });
-  const pdfDescontos = () => { const lista = S.motoristas.filter((m) => m.tipo !== 'fixo'); const r = linhasDescontos(S, lista, P.ini, P.fim); return gerarPdf({ titulo: 'Descontos por meta do dia', subtitulo: sub, arquivo: `descontos-${P.ini}-${P.fim}.pdf`, colunas: COLUNAS_DESCONTO, linhas: r.linhas, resumo: [['Motoristas no relatório', num(lista.length)], ['Dias analisados', num(r.dias)], ['Dias abaixo da meta', num(r.abaixo)], ['Total descontado', brl(r.total)]], nota: [textoAvisos(avisos), 'Abaixo da meta: desconto em todos os pacotes carregados no dia. Dias isentos não descontam.'].filter(Boolean).join('\n\n') }); };
+  const pdfDescontos = () => { const lista = S.motoristas.filter((m) => m.tipo !== 'fixo'); const r = linhasDescontos(S, lista, P.ini, P.fim); return gerarPdf({ titulo: 'Descontos por meta do dia', subtitulo: sub, arquivo: `descontos-${parc ? `${parc}-` : ''}${P.ini}-${P.fim}.pdf`, colunas: COLUNAS_DESCONTO, linhas: r.linhas, resumo: [['Motoristas no relatório', num(lista.length)], ['Dias analisados', num(r.dias)], ['Dias abaixo da meta', num(r.abaixo)], ['Total descontado', brl(r.total)]], nota: [textoAvisos(avisos), 'Abaixo da meta: desconto em todos os pacotes carregados no dia. Dias isentos não descontam.'].filter(Boolean).join('\n\n') }); };
   const semPrazo = !S.ajustes.prazosCidade || !Object.keys(S.ajustes.prazosCidade).length;
   return (
     <>
@@ -105,7 +106,7 @@ function Reporte({ ir }) {
       </div>
       {avisos.length > 0 && <div className="card" role="status" style={{ padding: 12, borderColor: 'var(--ac)', marginBottom: 12 }}><b className="small">Atenção: o que está fora dos números</b><ul className="small" style={{ margin: '6px 0 0 18px', padding: 0 }}>{avisos.map((x) => <li key={x}>{x}</li>)}</ul></div>}
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}><button className="btn sm" onClick={pdfSla}><Icon n="print" size={16} /> SLA do período (PDF)</button><button className="btn sm" onClick={pdfDescontos}><Icon n="print" size={16} /> Descontos por dia (PDF)</button></div>
-      {S.ajustes.reducaoAtraso?.ativo ? null : <p className="small muted">O desconto por meta do dia está <b>desligado</b>. Ligue em Ajustes → Desconto por meta do dia.</p>}
+      {S.ajustes.reducaoAtraso?.ativo ? null : <p className="small muted">O desconto por meta do dia está <b>desligado</b>{parc ? ` para ${parc}` : ''}. Ligue em Ajustes{parc ? ' → Empresas' : ' → Desconto por meta do dia'}.</p>}
       {semPrazo && <p className="small muted">Prazo por cidade ainda não cadastrado: todas as cidades contam como D + 0 (vence no dia do carregamento). <button className="btn sm" onClick={() => ir?.('ajustes')}>Cadastrar prazos</button></p>}
       <div className="grid g3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', margin: '10px 0' }}>
         <div className="card"><div className="k-l">Performance</div><div className="k-v">{tot.carregados ? pctFmt(tot.performance) : '—'}</div></div>
@@ -152,7 +153,7 @@ function Reporte({ ir }) {
 
 /* Gestão: reporte igual ao controle da Casol e, abaixo, as metas acordadas (definidas em Ajustes). */
 export default function Sla({ ir }) {
-  const S = useStore();
+  const { S } = useParceira(true);
   const per = useFiltroPeriodo('mes', { tudo: false });
   const P = useMemo(() => per.P, [per.P.ini, per.P.fim]); // eslint-disable-line react-hooks/exhaustive-deps
   const linhas = useMemo(() => {

@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { dataBR, diaLocal, horaLocal, STATUS } from '../lib.js';
-import { act, useStore } from '../store.js';
+import { act, useParceira } from '../store.js';
 import { Chips, Modal, Vazio } from '../ui.jsx';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
 import { H2 } from '../components/Recolher.jsx';
@@ -8,13 +8,16 @@ import { H2 } from '../components/Recolher.jsx';
 const tom = (s) => (s === 'entregue' ? 'ok' : s === 'pendente' ? '' : 'bad');
 
 export default function Entregas() {
-  const S = useStore();
+  const { G, S: E, emp } = useParceira();
+  const S = useMemo(() => ({ ...E, motoristas: G.motoristas, empresas: G.empresas }), [E, G]);   // paradas só da parceira; motoristas todos (para reatribuir)
+  const parc = G.empresas.length > 1 && !emp ? new Map(S.romaneios.map((r) => [r.id, G.empresas.find((e) => e.id === r.empresaId)?.nome])) : null;
   const [st, setSt] = useState('todas');
   const [rom, setRom] = useState('');
   const [mot, setMot] = useState('');
   const [lim, setLim] = useState(60);
   const [sel, setSel] = useState(null);
   const per = useFiltroPeriodo('tudo');
+  useEffect(() => { setRom(''); setSel(null); }, [emp]);
 
   const dataRom = useMemo(() => new Map(S.romaneios.map((r) => [r.id, r.data])), [S.romaneios]);
   const base = useMemo(() => S.paradas.filter((p) => (!rom || p.romaneioId === rom) && (!mot || (mot === '_' ? !p.motoristaId : p.motoristaId === mot)) && per.dentro(dataRom.get(p.romaneioId))), [S.paradas, rom, mot, per.ini, per.fim, dataRom]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -48,7 +51,7 @@ export default function Entregas() {
             {lista.slice(0, lim).map((p) => (
               <button key={p.id} className="item" style={{ width: '100%', background: 'none', border: 0, textAlign: 'left', cursor: 'pointer' }} onClick={() => setSel(p.id)}>
                 <span><b>{p.endereco}</b><br /><span className="muted small">{[p.bairro, p.cidade].filter(Boolean).join(' · ')} · {p.cliente || 'Cliente'} · {p.pacotes.length} pacote(s)</span></span>
-                <span className="row"><span className="muted small">{nomeM(p.motoristaId)}</span><span className={`tag ${tom(p.status)}`}>{STATUS[p.status]}</span></span>
+                <span className="row">{parc && <span className="tag">{parc.get(p.romaneioId)}</span>}<span className="muted small">{nomeM(p.motoristaId)}</span><span className={`tag ${tom(p.status)}`}>{STATUS[p.status]}</span></span>
               </button>
             ))}
           </div>
@@ -59,7 +62,7 @@ export default function Entregas() {
       <Modal aberto={!!parada} fechar={() => setSel(null)} titulo="Detalhe da parada">
         {parada && (
           <div className="stack">
-            <div><b>{parada.endereco}</b><p className="muted small">{[parada.bairro, parada.cidade].filter(Boolean).join(' · ')}</p><p className="muted small">{parada.cliente} · romaneio de {dataBR(romDe(parada)?.data)}</p></div>
+            <div><b>{parada.endereco}</b><p className="muted small">{[parada.bairro, parada.cidade].filter(Boolean).join(' · ')}</p><p className="muted small">{parada.cliente} · {S.empresas.find((e) => e.id === romDe(parada)?.empresaId)?.nome} · romaneio de {dataBR(romDe(parada)?.data)}</p></div>
             <div><p className="k-l">Pacotes ({parada.pacotes.length})</p><p className="small">{parada.pacotes.join(' · ')}</p></div>
             <label className="f">Motorista<select className="sel" value={parada.motoristaId || ''} onChange={(e) => act.upd('paradas', parada.id, { motoristaId: e.target.value || null })}><option value="">Sem motorista</option>{S.motoristas.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></label>
             <div><p className="k-l">Situação</p><Chips valor={parada.status} onChange={(v) => (v === 'pendente' ? act.desfazer(parada.id) : act.baixar(parada.id, v, parada.gps))} opcoes={Object.entries(STATUS)} /></div>

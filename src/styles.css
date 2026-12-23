@@ -280,3 +280,17 @@ label.f { display: grid; gap: 6px; font-size: 13px; color: var(--tx2); }
 .card.recolhido h2.h2rec { margin-bottom: 0; }
 
 .l-card .l-perfil { display: inline-block; margin: 8px 0 0; padding: 5px 12px; border-radius: 99px; font-size: 12.5px; font-weight: 700; background: color-mix(in srgb, var(--ac) 18%, transparent); color: var(--ac); }
+
+/* ---------- parceiras (JMS, AM, iMile…) ---------- */
+.parceiras { display: flex; gap: 4px; width: fit-content; max-width: 100%; overflow-x: auto; margin: 0 0 20px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.parceiras button { flex: none; min-height: 44px; padding: 0 20px; border: 0; border-radius: 10px; background: transparent; color: var(--tx2); cursor: pointer; font: italic 700 17px var(--f1); text-transform: uppercase; transition: background 0.2s, color 0.2s; }
+.parceiras button:hover { color: var(--tx); }
+.parceiras button.on { background: var(--ac); color: var(--on-ac); }
+.parceiras button:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+.phone .parceiras { margin-bottom: 14px; }
+.alerta { margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: var(--tx); color: var(--bg); font-size: 14px; }
+.alvo { font: italic 800 22px var(--f1); text-transform: uppercase; }
+.escolha { padding: 22px; border: 1px dashed var(--line); border-radius: 16px; }
+.rolagem { max-height: 340px; overflow-y: auto; }
+.card.ac .muted { color: inherit; opacity: 0.86; }
+.alerta + .grid { margin-top: 18px; }

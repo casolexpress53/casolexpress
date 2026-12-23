@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { acertoQuinzena, addDias, janelaMes, mesAnteriorYM, MESES, brl, centavos, dataBR, hoje, metricas, num, quinzena, quinzenaAnterior, quinzenaSeguinte } from '../lib.js';
 import { gerarPdf } from '../pdf.js';
-import { act, souDono, useStore } from '../store.js';
+import { act, souDono, useParceira } from '../store.js';
 import { Chips, Icon, Money, Vazio } from '../ui.jsx';
 import AtrasoDias from '../components/AtrasoDias.jsx';
 import { COLUNAS_DESCONTO, linhasDescontos } from '../relatorio-meta.js';
@@ -21,7 +21,10 @@ function Desconto({ onAdd }) {
 }
 
 export default function Comissao() {
-  const S = useStore();
+  const { G, S, emp } = useParceira(true);      // cada parceira tem o seu acerto
+  const parc = G.empresas.length > 1 ? S.empresas[0]?.nome || '' : '';
+  const noNome = parc ? `${parc.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-` : '';
+  const daParc = parc ? ` · ${parc}` : '';
   const [qNav, setQ] = useState(() => { try { const i = sessionStorage.getItem('casol_comissao_q'); if (i) { sessionStorage.removeItem('casol_comissao_q'); return quinzena(i); } } catch { /* sem storage */ } return quinzena(hoje()); });
   const [modo, setModo] = useState('q');                     // 'q' quinzena (aprova) | 'm' mês | 'l' datas (só consulta)
   const [mesSel, setMesSel] = useState(() => hoje().slice(0, 7));
@@ -48,16 +51,16 @@ export default function Comissao() {
   const soma = (lista, f) => lista.reduce((t, a) => t + f(a), 0);
   const resumoDe = (lista) => [['Motoristas no relatório', num(lista.length)], ['Total bruto', brl(soma(lista, (a) => a.bruto))], ['Descontos da meta do dia', brl(soma(lista, (a) => a.descAtraso || 0))], ['Outros descontos', brl(soma(lista, (a) => Math.max((a.totalDesc || 0) - (a.descAtraso || 0), 0)))], ['Total líquido', brl(soma(lista, (a) => a.liquido))], ['Já pago', brl(soma(lista.filter((a) => a.aprovado), (a) => a.liquido))], ['Falta pagar', brl(soma(lista.filter((a) => !a.aprovado), (a) => a.liquido))]];
   const NOTA = 'Bruto = pacotes entregues × valor por pacote (ou salário fixo proporcional). Desconto da meta do dia = performance do dia abaixo da meta até o horário de corte: valor em todos os pacotes do dia. Líquido = bruto − descontos.';
-  const pdfQuinzena = () => gerarPdf({ titulo: 'Fechamento da quinzena', subtitulo: `${dataBR(q.ini)} a ${dataBR(q.fim)}`, colunas, linhas: linhasPdf(ordenarAcertos(todos, carreg)), resumo: resumoDe(todos), arquivo: `fechamento-quinzena-${q.ini}.pdf`, nota: [textoAvisos(avisos), NOTA].filter(Boolean).join('\n\n') });
+  const pdfQuinzena = () => gerarPdf({ titulo: 'Fechamento da quinzena', subtitulo: `${dataBR(q.ini)} a ${dataBR(q.fim)}${daParc}`, colunas, linhas: linhasPdf(ordenarAcertos(todos, carreg)), resumo: resumoDe(todos), arquivo: `fechamento-quinzena-${noNome}${q.ini}.pdf`, nota: [textoAvisos(avisos), NOTA].filter(Boolean).join('\n\n') });
   const pdfDescontos = (motoristas, titulo, arquivo) => {
     const r = linhasDescontos(S, motoristas, q.ini, q.fim);
-    return gerarPdf({ titulo, subtitulo: `${dataBR(q.ini)} a ${dataBR(q.fim)}`, colunas: COLUNAS_DESCONTO, linhas: r.linhas, arquivo, resumo: [['Motoristas no relatório', num(motoristas.length)], ['Dias analisados', num(r.dias)], ['Dias abaixo da meta', num(r.abaixo)], ['Total descontado', brl(r.total)]], nota: [textoAvisos(avisos), 'Meta do dia = pacotes entregues até o horário de corte ÷ pacotes carregados no dia. Abaixo da meta: desconto em todos os pacotes do dia. Dias isentos não descontam.'].filter(Boolean).join('\n\n') });
+    return gerarPdf({ titulo, subtitulo: `${dataBR(q.ini)} a ${dataBR(q.fim)}${daParc}`, colunas: COLUNAS_DESCONTO, linhas: r.linhas, arquivo, resumo: [['Motoristas no relatório', num(motoristas.length)], ['Dias analisados', num(r.dias)], ['Dias abaixo da meta', num(r.abaixo)], ['Total descontado', brl(r.total)]], nota: [textoAvisos(avisos), 'Meta do dia = pacotes entregues até o horário de corte ÷ pacotes carregados no dia. Abaixo da meta: desconto em todos os pacotes do dia. Dias isentos não descontam.'].filter(Boolean).join('\n\n') });
   };
   const pdfMotorista = (m) => {
     const a = acertoQuinzena(S, m, q), r = linhasDescontos(S, [m], q.ini, q.fim);
     const manuais = (a.descontos || []).map((d) => `${d.desc}: ${brl(d.valor)}`).join(' · ');
     return gerarPdf({
-      titulo: `Fechamento · ${m.nome}`, subtitulo: `${dataBR(q.ini)} a ${dataBR(q.fim)}`, colunas: COLUNAS_DESCONTO, linhas: r.linhas, arquivo: `fechamento-${m.nome.split(' ')[0].toLowerCase()}-${q.ini}.pdf`,
+      titulo: `Fechamento · ${m.nome}`, subtitulo: `${dataBR(q.ini)} a ${dataBR(q.fim)}${daParc}`, colunas: COLUNAS_DESCONTO, linhas: r.linhas, arquivo: `fechamento-${noNome}${m.nome.split(' ')[0].toLowerCase()}-${q.ini}.pdf`,
       resumo: [['Pacotes entregues', R(a, num(a.pacotes))], ['Bruto', R(a, brl(a.bruto))], ['Desconto da meta do dia', brl(a.descAtraso || 0)], ['Outros descontos', brl(Math.max((a.totalDesc || 0) - (a.descAtraso || 0), 0))], ['Líquido', brl(a.liquido)], ['Situação', situacaoAcerto(a)]],
       nota: [manuais ? `Outros descontos: ${manuais}` : '', textoAvisos(avisos), NOTA].filter(Boolean).join('\n\n'),
     });
@@ -70,9 +73,10 @@ export default function Comissao() {
     });
     juntos.sort((x, y) => y.liquido - x.liquido || x.motorista.nome.localeCompare(y.motorista.nome));
     const avMes = avisosPeriodo(S, q1.ini, q2.fim, { acertos: [...acertosDe(S, q1), ...acertosDe(S, q2)] });
-    return gerarPdf({ titulo: 'Fechamento do mês', subtitulo: `${dataBR(q1.ini)} a ${dataBR(q2.fim)}`, colunas, linhas: linhasPdf(juntos), resumo: resumoDe(juntos), arquivo: `fechamento-mes-${q1.ini.slice(0, 7)}.pdf`, nota: [textoAvisos(avMes), NOTA].filter(Boolean).join('\n\n') });
+    return gerarPdf({ titulo: 'Fechamento do mês', subtitulo: `${dataBR(q1.ini)} a ${dataBR(q2.fim)}${daParc}`, colunas, linhas: linhasPdf(juntos), resumo: resumoDe(juntos), arquivo: `fechamento-mes-${noNome}${q1.ini.slice(0, 7)}.pdf`, nota: [textoAvisos(avMes), NOTA].filter(Boolean).join('\n\n') });
   };
   const [quem, setQuem] = useState('');
+  useEffect(() => { setQuem(''); setAberto(''); }, [emp]);
   const semMov = todos.filter((a) => !(a.bruto > 0 || a.reg || (carreg.get(a.motorista.id) || 0) > 0));
 
   if (!S.paradas.length && !S.motoristas.some((m) => m.tipo === 'fixo')) return <div className="card"><Vazio titulo="Sem comissões ainda" texto="As comissões aparecem quando houver entregas baixadas pelos motoristas." /></div>;
@@ -104,7 +108,7 @@ export default function Comissao() {
             return <div className="list small">{parts.map((p) => <div className="item" key={p.n}><span><b>{p.n}</b> · {dataBR(p.x.ini).slice(0, 5)} a {dataBR(p.x.fim).slice(0, 5)}<br /><span className="muted">pago {brl(p.pago)} · a pagar {brl(p.liq - p.pago)}</span></span><b>{brl(p.liq)}</b></div>)}</div>;
           })()}
           {livre && <p className="small muted">Só consulta: para aprovar e lançar no caixa, volte para a quinzena.</p>}
-          <div className="k-v">{brl(totalLiq)}</div><div className="k-s">total líquido de todos os motoristas</div>
+          <div className="k-v">{brl(totalLiq)}</div><div className="k-s">total líquido de todos os motoristas{parc ? ` em ${parc}` : ''}</div>
         </div>
         <div className="card ac">
           <div className="k-l">Falta aprovar</div><div className="k-v">{brl(falta)}</div>
@@ -115,7 +119,7 @@ export default function Comissao() {
       <div className="card">
         <H2>O que fica para a empresa nesta quinzena</H2>
         {dados.receita > 0 ? (
-          <div className="list"><div className="item"><span>As parceiras pagam</span><b>{brl(dados.receita)}</b></div><div className="item"><span>Vai para os motoristas</span><b>− {brl(totalLiq + acertos.reduce((t, a) => t + a.totalDesc, 0))}</b></div><div className="item"><span>Fica para a empresa</span><b>{brl(dados.receita - totalLiq - acertos.reduce((t, a) => t + a.totalDesc, 0))}</b></div></div>
+          <div className="list"><div className="item"><span>{parc ? `${parc} paga` : 'As parceiras pagam'}</span><b>{brl(dados.receita)}</b></div><div className="item"><span>Vai para os motoristas</span><b>− {brl(totalLiq + acertos.reduce((t, a) => t + a.totalDesc, 0))}</b></div><div className="item"><span>Fica para a empresa</span><b>{brl(dados.receita - totalLiq - acertos.reduce((t, a) => t + a.totalDesc, 0))}</b></div></div>
         ) : <p className="muted small">Informe quanto cada parceira paga por pacote em Ajustes, em Empresas. Assim o sistema mostra quanto entrou, quanto vai para os motoristas e quanto sobra.</p>}
       </div>
 
@@ -131,7 +135,7 @@ export default function Comissao() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
           {[
             ['Fechamento da quinzena', 'Bruto, descontos, líquido e situação de cada motorista.', pdfQuinzena, true],
-            ['Descontos e SLA da quinzena', 'Dia a dia de cada motorista: carregou, entregou até o corte, performance e desconto.', () => pdfDescontos(S.motoristas.filter((m) => m.tipo !== 'fixo'), 'Relatório de descontos por meta do dia', `descontos-${q.ini}-${q.fim}.pdf`), false],
+            ['Descontos e SLA da quinzena', 'Dia a dia de cada motorista: carregou, entregou até o corte, performance e desconto.', () => pdfDescontos(S.motoristas.filter((m) => m.tipo !== 'fixo'), 'Relatório de descontos por meta do dia', `descontos-${noNome}${q.ini}-${q.fim}.pdf`), false],
             ['Fechamento do mês', 'As duas quinzenas do mês somadas, todos os motoristas.', pdfMes, false],
           ].map(([t, d, f, ac]) => (
             <div key={t} className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 10 }}>
@@ -171,7 +175,7 @@ export default function Comissao() {
                         <div className="item"><span>Líquido</span><b>{brl(a.liquido)}</b></div>
                       </div>
                       <AtrasoDias S={S} m={m} ini={q.ini} fim={q.fim} editavel={!a.aprovado && !livre && souDono()} />
-                      <div style={{ margin: '8px 0 12px' }}><button className="btn sm" onClick={() => pdfDescontos([m], `Descontos e SLA · ${m.nome}`, `descontos-${m.nome.split(' ')[0].toLowerCase()}-${q.ini}.pdf`)}><Icon n="print" size={16} /> PDF do SLA e descontos deste motorista</button></div>
+                      <div style={{ margin: '8px 0 12px' }}><button className="btn sm" onClick={() => pdfDescontos([m], `Descontos e SLA · ${m.nome}`, `descontos-${noNome}${m.nome.split(' ')[0].toLowerCase()}-${q.ini}.pdf`)}><Icon n="print" size={16} /> PDF do SLA e descontos deste motorista</button></div>
                       {a.pacotesDepois > 0 && (
                         <div className="card" style={{ padding: 12, borderColor: 'var(--bad)', marginBottom: 10 }} role="alert">
                           <p className="small"><b>{num(a.pacotesDepois)} pacote(s) foram entregues depois da aprovação</b> e não estão no valor pago. Diferença a pagar: <b>{brl(a.complemento)}</b>.</p>
@@ -181,8 +185,8 @@ export default function Comissao() {
                       {livre ? null : a.aprovado
                         ? <div className="row" style={{ marginTop: 12 }}><button className="btn sm" onClick={() => act.desaprovar(a.reg.id)}>Desfazer aprovação</button></div>
                         : (<>
-                          <Desconto onAdd={(d, v) => act.descontoAdd(m.id, q, d, v)} />
-                          <div className="row" style={{ marginTop: 12 }}><button className="btn ac" disabled={a.liquido <= 0} onClick={() => act.aprovar(m.id, q, a.liquido, m.nome, h, { pacotes: a.pacotes, bruto: a.bruto, descAtraso: a.descAtraso, totalDesc: a.totalDesc, liquido: a.liquido })}><Icon n="check" size={18} /> Aprovar e lançar no caixa</button></div>
+                          <Desconto onAdd={(d, v) => act.descontoAdd(m.id, q, d, v, emp)} />
+                          <div className="row" style={{ marginTop: 12 }}><button className="btn ac" disabled={a.liquido <= 0} onClick={() => act.aprovar(m.id, q, a.liquido, m.nome, h, { pacotes: a.pacotes, bruto: a.bruto, descAtraso: a.descAtraso, totalDesc: a.totalDesc, liquido: a.liquido }, emp)}><Icon n="check" size={18} /> Aprovar e lançar no caixa</button></div>
                         </>)}
                     </div>
                   )}

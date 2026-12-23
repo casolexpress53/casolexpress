@@ -1,7 +1,9 @@
 import { acertoQuinzena, brl, num, valorMotorista } from './lib.js';
+import { escopos, nomeParceira, varias } from './parceiras.js';
 
 /* Avisos para os relatórios: o que, por algum motivo, NÃO está nos números do período. Todo PDF leva esses avisos. */
 export function avisosPeriodo(S, ini, fim, { acertos = null } = {}) {
+  if (varias(S)) return escopos(S).filter((e) => e.romaneios.some((r) => r.data >= ini && r.data <= fim)).flatMap((e) => avisosPeriodo(e, ini, fim).map((t) => `${nomeParceira(S, e.escopo)}: ${t}`));
   const av = [];
   const rom = new Map(S.romaneios.map((r) => [r.id, r]));
   let semMot = 0, semMotEnt = 0;

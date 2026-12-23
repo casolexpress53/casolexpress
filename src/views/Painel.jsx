@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { addDias, brl, comissoesAbertas, custoMotoristas, dataBR, fluxoPeriodo, hoje, metricas, num, PERIODOS, pct, periodo, rotuloMes, saldoHoje, saldoPrevisto, valorMotorista } from '../lib.js';
 import { gerarPdf } from '../pdf.js';
-import { useStore } from '../store.js';
+import { definirParceira, useParceira } from '../store.js';
+import { escopos, nomeParceira } from '../parceiras.js';
 import { Delta, Icon, Vazio } from '../ui.jsx';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
 import { H2 } from '../components/Recolher.jsx';
@@ -9,16 +10,16 @@ import { useNotasNovas } from '../notas.js';
 import { avisosPeriodo, textoAvisos } from '../relatorios.js';
 
 export default function Painel({ ir }) {
-  const S = useStore();
+  const { G, S, emp } = useParceira();          // G: tudo (saldo e caixa são um só) · S: a parceira escolhida no topo, ou todas
   const per = useFiltroPeriodo((() => { try { const v = localStorage.getItem('casol_per'); return v && v !== 'datas' && v !== 'tudo' && v !== 'mespick' ? v : 'mes'; } catch { return 'mes'; } })(), { tudo: false });
-  const [emp, setEmp] = useState('');
   const [mot, setMot] = useState('');
 
   const h = hoje();
   const nf = useNotasNovas();
   const P = useMemo(() => per.P, [per.P.ini, per.P.fim]); // eslint-disable-line react-hooks/exhaustive-deps
   useMemo(() => { try { if (per.chave !== 'datas' && per.chave !== 'mespick') localStorage.setItem('casol_per', per.chave); } catch { /* ok */ } }, [per.chave]);
-  const f = { empresaId: emp, motoristaId: mot };
+  useEffect(() => { setMot(''); }, [emp]);
+  const f = { motoristaId: mot };
   const M = useMemo(() => metricas(S, { ...P, ...f }), [S, P, emp, mot]);
   const A = useMemo(() => metricas(S, { ...P.ant, ...f }), [S, P, emp, mot]);
   const dias14 = useMemo(() => metricas(S, { ini: addDias(h, -13), fim: h, ...f }).porDia, [S, emp, mot]);
@@ -37,10 +38,10 @@ export default function Painel({ ir }) {
   const total = M.entregues + M.ocorrencias;
   const noPrazo = M.entregues ? M.noPrazo / M.entregues : 0;
   const ocorr = total ? M.ocorrencias / total : 0;
-  const custoPct = M.entregues ? (custo.total + fluxo.despesas) / M.entregues : 0;
+  const custoPct = M.entregues ? (custo.total + (emp ? 0 : fluxo.despesas)) / M.entregues : 0;
   const diasOp = Math.max(Object.keys(M.porDia).length, 1);
-  const hoje0 = saldoHoje(S);
-  const prev30 = saldoPrevisto(S, addDias(h, 30));
+  const hoje0 = saldoHoje(G);
+  const prev30 = saldoPrevisto(G, addDias(h, 30));
   const saidas30 = fluxoPeriodo(S, addDias(h, -30), h).saidas;
   const folego = saidas30 > 0 ? Math.floor(hoje0 / (saidas30 / 30)) : null;
   const meta = S.ajustes.meta, metaPct = S.ajustes.metaPct || 0;
@@ -69,7 +70,7 @@ export default function Painel({ ir }) {
     if (!mot && sem) linhas.push(['SEM MOTORISTA', num(sem.pendentes || 0), num(sem.entregues), '—', num(sem.ocorrencias), '—', '—', '—', '—']);
     const fica = M.receita - custo.total;
     return gerarPdf({
-      titulo: mot ? `Relatório do painel · ${S.motoristas.find((m) => m.id === mot)?.nome || ''}` : 'Relatório do painel', subtitulo: `${dataBR(P.ini)} a ${dataBR(P.fim)}${emp ? ` · ${S.empresas.find((e) => e.id === emp)?.nome || ''}` : ''}`, arquivo: `painel-${P.ini}-${P.fim}.pdf`,
+      titulo: mot ? `Relatório do painel · ${S.motoristas.find((m) => m.id === mot)?.nome || ''}` : 'Relatório do painel', subtitulo: `${dataBR(P.ini)} a ${dataBR(P.fim)}${emp ? ` · ${nomeParceira(G, emp)}` : ''}`, arquivo: `painel-${P.ini}-${P.fim}.pdf`,
       resumo: [['Pacotes entregues', num(M.entregues)], ['Entregas no prazo', pct(noPrazo)], ['Ocorrências', pct(ocorr)], ['Receita das parceiras', M.semTarifa ? 'tarifa não informada' : brl(M.receita)], ['Bruto dos motoristas', brl(soma('bruto'))], ['Descontos da meta do dia', brl(soma('descMeta'))], ['Outros descontos', brl(soma('descManual'))], ['Custo líquido com motoristas', brl(custo.total)], ...(M.semTarifa ? [] : [['Fica para a empresa (antes das despesas)', brl(fica)]])],
       colunas: ['Motorista', 'A entregar', 'Entregues', 'Taxa de entrega', 'Ocorrências', 'Bruto', 'Desconto meta do dia', 'Outros descontos', 'Líquido'],
       linhas,
@@ -96,7 +97,6 @@ export default function Painel({ ir }) {
         <div className="stack">
           <FiltroPeriodo f={per} />
           <div className="form">
-            <label className="f">Parceira<select className="sel" value={emp} onChange={(e) => setEmp(e.target.value)}><option value="">Todas as parceiras</option>{S.empresas.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</select></label>
             <label className="f">Motorista<select className="sel" value={mot} onChange={(e) => setMot(e.target.value)}><option value="">Todos os motoristas</option>{S.motoristas.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></label>
             <button className="btn ac" onClick={pdf}><Icon n="print" size={18} /> Relatório do painel (PDF)</button>
           </div>
@@ -121,10 +121,10 @@ export default function Painel({ ir }) {
               <div className="k-v" style={{ fontSize: 28 }}>{abertas.length ? `${abertas.length} acerto(s) para aprovar` : `${num(semMotorista)} paradas sem motorista`}</div>
               <p className="k-s">{abertas.length ? `Total a pagar ${brl(abertas.reduce((t, a) => t + a.liquido, 0))}, somando todas as quinzenas ainda não aprovadas.` : 'Distribua por cidade para o motorista ver no celular.'}</p>
               {abertas.length > 0 && (() => {
-                const por = new Map(); for (const a of abertas) { const e = por.get(a.q.ini) || { q: a.q, n: 0, t: 0 }; e.n++; e.t += a.liquido; por.set(a.q.ini, e); }
+                const por = new Map(); for (const a of abertas) { const k = `${a.q.ini}|${a.empresaId}`, e = por.get(k) || { q: a.q, emp: a.empresaId, n: 0, t: 0 }; e.n++; e.t += a.liquido; por.set(k, e); }
                 return (<div className="list small" style={{ marginTop: 10 }}>{[...por.values()].sort((x, y) => y.q.ini.localeCompare(x.q.ini)).slice(0, 6).map((e) => (
-                  <button key={e.q.ini} className="item" style={{ width: '100%', background: 'none', border: 0, cursor: 'pointer', textAlign: 'left', color: 'inherit' }} onClick={() => { try { sessionStorage.setItem('casol_comissao_q', e.q.ini); } catch { /* sem storage */ } ir('comissao'); }}>
-                    <span>{dataBR(e.q.ini).slice(0, 5)} a {dataBR(e.q.fim).slice(0, 5)} · {e.n} motorista(s)</span><b>{brl(e.t)}</b>
+                  <button key={`${e.q.ini}|${e.emp}`} className="item" style={{ width: '100%', background: 'none', border: 0, cursor: 'pointer', textAlign: 'left', color: 'inherit' }} onClick={() => { if (!emp && e.emp) definirParceira(e.emp); try { sessionStorage.setItem('casol_comissao_q', e.q.ini); } catch { /* sem storage */ } ir('comissao'); }}>
+                    <span>{G.empresas.length > 1 ? `${nomeParceira(G, e.emp)} · ` : ''}{dataBR(e.q.ini).slice(0, 5)} a {dataBR(e.q.fim).slice(0, 5)} · {e.n} motorista(s)</span><b>{brl(e.t)}</b>
                   </button>))}</div>);
               })()}
               <button className="btn dark" style={{ marginTop: 14 }} onClick={() => ir(abertas.length ? 'comissao' : 'romaneio')}><Icon n="arrow" size={18} /> {abertas.length ? 'Ver comissões' : 'Distribuir rotas'}</button>
@@ -138,10 +138,22 @@ export default function Painel({ ir }) {
         </div>
       </div>
 
+      {!emp && G.empresas.length > 1 && (
+        <div className="card" style={{ '--i': 4 }}>
+          <H2>Cada parceira no período</H2>
+          <p className="sub">O que é de quem. Toque numa parceira para ver só ela.</p>
+          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Parceira</th><th className="r">A entregar</th><th className="r">Entregues</th><th className="r">Ocorr.</th><th className="r">Ela paga</th><th className="r">Motoristas</th><th className="r">Fica</th></tr></thead>
+            <tbody>{escopos(S).map((e) => {
+              const x = metricas(e, { ...P, ...f }), c = custoMotoristas(e, P.ini, P.fim, x.porMotorista, mot).total, sem = !(e.empresas[0].tarifa > 0);
+              return (<tr key={e.escopo}><td><button className="btn sm" onClick={() => definirParceira(e.escopo)}>{e.empresas[0].nome}</button></td><td className="r">{num(x.pendentes)}</td><td className="r"><b>{num(x.entregues)}</b></td><td className="r">{num(x.ocorrencias)}</td><td className="r">{sem ? <span className="tag warn">sem tarifa</span> : brl(x.receita)}</td><td className="r">{brl(c)}</td><td className="r">{sem ? '—' : <b className={x.receita - c < 0 ? 'down' : 'up'}>{brl(x.receita - c)}</b>}</td></tr>);
+            })}</tbody></table></div>
+        </div>
+      )}
+
       <div className="grid g4">
         <div className="card" style={{ '--i': 4 }}><div className="k-l">Entregas no prazo</div><div className="k-v">{M.entregues ? pct(noPrazo) : '—'}</div><div className="k-s">{num(M.foraPrazo)} pacote(s) fora do prazo</div></div>
         <div className="card" style={{ '--i': 5 }}><div className="k-l">Ocorrências</div><div className="k-v">{total ? pct(ocorr) : '—'}</div><div className="k-s">Ausente, recusado, avaria, endereço errado e reagendar.</div></div>
-        <div className="card" style={{ '--i': 6 }}><div className="k-l">Custo por pacote</div><div className="k-v">{M.entregues ? brl(Math.round(custoPct)) : '—'}</div><div className="k-s">Comissões e despesas pagas ÷ pacotes entregues.</div></div>
+        <div className="card" style={{ '--i': 6 }}><div className="k-l">Custo por pacote</div><div className="k-v">{M.entregues ? brl(Math.round(custoPct)) : '—'}</div><div className="k-s">{emp ? 'Só comissões ÷ pacotes entregues (as despesas são da empresa toda).' : 'Comissões e despesas pagas ÷ pacotes entregues.'}</div></div>
         <div className="card" style={{ '--i': 7 }}><div className="k-l">Fôlego de caixa</div><div className="k-v">{folego === null ? '—' : `${folego} dias`}</div><div className="k-s">{saidas30 ? `No ritmo de saída dos últimos 30 dias (${brl(Math.round(saidas30 / 30))} por dia).` : 'Sem saídas nos últimos 30 dias.'}</div></div>
       </div>
 
@@ -186,7 +198,7 @@ export default function Painel({ ir }) {
           ) : <p className="muted">Sem entregas atribuídas a motoristas neste período.</p>}
           {!mot && (() => {
             const sem = S.motoristas.filter((m) => !M.porMotorista[m.id]);
-            const semValor = S.motoristas.filter((m) => m.tipo !== 'fixo' && M.porMotorista[m.id] && valorMotorista(S, m) <= 0);
+            const semValor = escopos(S).flatMap((e) => { const mv = metricas(e, { ini: P.ini, fim: P.fim }).porMotorista; return e.motoristas.filter((m) => m.tipo !== 'fixo' && mv[m.id] && valorMotorista(e, m) <= 0).map((m) => ({ nome: G.empresas.length > 1 ? `${m.nome} (${nomeParceira(G, e.escopo)})` : m.nome })); });
             const semMot = M.porMotorista._;
             return (<>
               {semMot && <p className="small l-err" role="alert">{num((semMot.entregues || 0) + (semMot.ocorrencias || 0) + (semMot.pendentes || 0))} pacote(s) SEM motorista neste período não entram na tabela. <button className="btn sm" onClick={() => ir('romaneio')}>Atribuir em Romaneio</button></p>}

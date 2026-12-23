@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { temServidor } from '../auth.js';
 import AcessoBox from '../components/AcessoBox.jsx';
 import { exemploMeta, PADRAO_VALOR, regraAtraso } from '../atraso.js';
 import { acertoQuinzena, addDias, brl, dataBR, fechamentoAtual, norm, quinzena, quinzenaAnterior, hoje } from '../lib.js';
-import { act, getState, recarregar, souDono, useStore } from '../store.js';
+import { act, getState, recarregar, souDono, useParceira } from '../store.js';
+import { escopos, nomeParceira, principalId, usaDesconto, valorNaParceira } from '../parceiras.js';
 import { METRICAS_SLA, MODOS_SLA, regrasEfetivas } from '../sla.js';
 import { Icon, Modal, Money } from '../ui.jsx';
 import { H2 } from '../components/Recolher.jsx';
@@ -164,7 +165,7 @@ function DesligarMotorista({ m, S, onFechar, ir }) {
   const pend = S.paradas.filter((p) => p.motoristaId === m.id && p.status === 'pendente');
   const nPac = pend.reduce((t, p) => t + p.pacotes.length, 0);
   const q = quinzena(data), qa = quinzenaAnterior(q);
-  const ac = [qa, q].map((x) => ({ x, a: acertoQuinzena(S, { ...m, desligadoEm: data, ativo: false }, x) })).filter(({ a }) => a.bruto > 0 || a.reg);
+  const ac = escopos(S).flatMap((E) => { const mE = E.motoristas.find((x) => x.id === m.id); return mE ? [qa, q].map((x) => ({ x, emp: E.escopo, a: acertoQuinzena(E, { ...mE, desligadoEm: data, ativo: false }, x) })) : []; }).filter(({ a }) => a.bruto > 0 || a.reg);
   const outros = S.motoristas.filter((x) => x.id !== m.id && x.ativo !== false);
   function confirmar() {
     for (const p of pend) act.upd('paradas', p.id, { motoristaId: para || null });
@@ -184,8 +185,8 @@ function DesligarMotorista({ m, S, onFechar, ir }) {
         </>)}
         <div className="list small">
           <div className="item"><b>Acerto final (estimativa)</b></div>
-          {ac.length === 0 ? <div className="item muted">Sem valores a acertar nestes períodos.</div> : ac.map(({ x, a }) => (
-            <div className="item" key={x.ini}><span>{dataBR(x.ini)} a {dataBR(x.fim)} · {m.tipo === 'fixo' ? 'salário proporcional' : `${a.pacotes} pacote(s)`}{a.totalDesc ? ` · descontos ${brl(a.totalDesc)}` : ''}</span><b>{brl(a.liquido)} {a.aprovado ? '(já aprovado)' : ''}</b></div>
+          {ac.length === 0 ? <div className="item muted">Sem valores a acertar nestes períodos.</div> : ac.map(({ x, a, emp }) => (
+            <div className="item" key={`${emp}${x.ini}`}><span>{S.empresas.length > 1 ? `${nomeParceira(S, emp)} · ` : ''}{dataBR(x.ini)} a {dataBR(x.fim)} · {m.tipo === 'fixo' ? 'salário proporcional' : `${a.pacotes} pacote(s)`}{a.totalDesc ? ` · descontos ${brl(a.totalDesc)}` : ''}</span><b>{brl(a.liquido)} {a.aprovado ? '(já aprovado)' : ''}</b></div>
           ))}
         </div>
         <div className="row between">
@@ -203,8 +204,26 @@ const Meta = ({ m, valor, onChange }) => (
     onChange={(e) => onChange(e.target.value === '' ? null : Math.max(0, Number(e.target.value)))} />
 );
 
+/* Valor de uma vez para quem ainda não tem valor nesta parceira */
+function ValorEmLote({ lista, emp, nome }) {
+  const [v, setV] = useState(0);
+  if (!lista.length) return null;
+  return (
+    <div className="form" style={{ margin: '12px 0' }}>
+      <label className="f">Valor por pacote para os {lista.length} sem valor em {nome}<Money live valor={v} onChange={setV} /></label>
+      <button className="btn" disabled={v <= 0} onClick={() => { for (const m of lista) act.valorMotorista(m.id, emp, v); setV(0); }}>Aplicar aos {lista.length}</button>
+    </div>
+  );
+}
+
 export default function Ajustes({ ir }) {
-  const S = useStore();
+  const { G: S, S: E, emp } = useParceira();      // S: tudo (as regras são gravadas no geral) · E: a parceira do topo, só para filtrar motoristas
+  const noEscopo = new Set(E.motoristas.map((x) => x.id));
+  const listaMot = S.motoristas.filter((x) => noEscopo.has(x.id));
+  /* em quais parceiras este motorista precisa de valor */
+  const participa = useMemo(() => { const o = new Map(); for (const e of escopos(S)) for (const x of e.motoristas) (o.get(x.id) || o.set(x.id, []).get(x.id)).push(e.escopo); return o; }, [S]);
+  const colsValor = (x) => (S.empresas.length < 2 ? [principalId(S)] : emp ? [emp] : participa.get(x.id) || []);
+  const semValor = (x, id) => x.tipo !== 'fixo' && x.ativo !== false && !(valorNaParceira(S, x, id) > 0) && !(S.ajustes.valorPadrao > 0);
   const [m, setM] = useState({ nome: '', tipo: 'pacote', valor: 0 });
   const [e, setE] = useState({ nome: '', tarifa: 0, prazoDias: 1 });
   const [cat, setCat] = useState('');
@@ -221,15 +240,18 @@ export default function Ajustes({ ir }) {
     <div className="stack">
       {deslM && <DesligarMotorista m={deslM} S={S} ir={ir} onFechar={() => setDeslM(null)} />}
       <div className="card">
-        <H2>Motoristas</H2>
-        <p className="sub">Quanto cada um recebe. Fixos têm salário mensal (a quinzena paga metade). Os demais recebem por pacote entregue; deixe em branco para usar o valor padrão.</p>
+        <H2>Motoristas{emp && S.empresas.length > 1 ? ` · ${nomeParceira(S, emp)}` : ''} ({listaMot.length})</H2>
+        <p className="sub">Quanto cada um recebe. Fixos têm salário mensal (a quinzena paga metade). Os demais recebem por pacote entregue; deixe em branco para usar o valor padrão.{S.empresas.length > 1 ? ' O valor por pacote é separado por parceira: escolha uma no topo para ver só os motoristas dela.' : ''}</p>
+        {emp && S.empresas.length > 1 && <ValorEmLote lista={listaMot.filter((x) => semValor(x, emp))} emp={emp} nome={nomeParceira(S, emp)} />}
         <div className="list">
-          {S.motoristas.map((x) => (
+          {listaMot.map((x) => (
             <div className="item" key={x.id} style={{ alignItems: 'end' }}>
               <label className="f" style={{ flex: '2 1 200px' }}>Nome<Texto valor={x.nome} onSave={(v) => act.upd('motoristas', x.id, { nome: v })} /></label>
               <label className="f" style={{ flex: '1 1 130px' }}>Tipo<select className="sel" value={x.tipo} onChange={(ev) => act.upd('motoristas', x.id, { tipo: ev.target.value })}><option value="pacote">Por pacote</option><option value="fixo">Fixo (mensal)</option></select></label>
-              <label className="f" style={{ flex: '1 1 130px' }}>{x.tipo === 'fixo' ? 'Salário mensal' : 'Por pacote'}<Money valor={x.valor} onChange={(v) => act.upd('motoristas', x.id, { valor: v })} /></label>
-              {x.tipo !== 'fixo' && !(x.valor > 0) && !(S.ajustes.valorPadrao > 0) && <span className="tag bad" title="Sem valor por pacote o acerto sai R$ 0,00">Sem valor por pacote</span>}
+              {x.tipo === 'fixo' ? <label className="f" style={{ flex: '1 1 130px' }}>Salário mensal<Money valor={x.valor} onChange={(v) => act.upd('motoristas', x.id, { valor: v })} /></label>
+                : S.empresas.length < 2 ? <label className="f" style={{ flex: '1 1 130px' }}>Por pacote<Money valor={x.valor} onChange={(v) => act.upd('motoristas', x.id, { valor: v })} /></label>
+                  : colsValor(x).map((id) => <label className="f" key={id} style={{ flex: '1 1 130px' }}>Por pacote · {nomeParceira(S, id)}<Money valor={valorNaParceira(S, x, id)} onChange={(v) => act.valorMotorista(x.id, id, v)} /></label>)}
+              {colsValor(x).some((id) => semValor(x, id)) && <span className="tag bad" title="Sem valor por pacote o acerto sai R$ 0,00">Sem valor por pacote</span>}
               {x.ativo === false && <span className="tag">{x.desligadoEm ? `Desligado em ${dataBR(x.desligadoEm)}` : 'Inativo'}</span>}
               {x.ativo === false ? <button className="btn sm" onClick={() => act.upd('motoristas', x.id, { ativo: true, desligadoEm: null })}>Reativar</button> : <button className="btn sm" onClick={() => setDeslM(x)}>Desligar</button>}
               {temServidor && souDono() && <AcessoBox tipo="motorista" item={x} aoMudar={recarregar} />}
@@ -238,10 +260,10 @@ export default function Ajustes({ ir }) {
           ))}
         </div>
         <div className="form" style={{ marginTop: 12 }}>
-          <label className="f">Novo motorista<input className="inp" value={m.nome} onChange={(ev) => setM({ ...m, nome: ev.target.value })} /></label>
+          <label className="f">Novo motorista{emp && S.empresas.length > 1 ? ` em ${nomeParceira(S, emp)}` : ''}<input className="inp" value={m.nome} onChange={(ev) => setM({ ...m, nome: ev.target.value })} /></label>
           <label className="f">Tipo<select className="sel" value={m.tipo} onChange={(ev) => setM({ ...m, tipo: ev.target.value })}><option value="pacote">Por pacote</option><option value="fixo">Fixo (mensal)</option></select></label>
           <label className="f">{m.tipo === 'fixo' ? 'Salário mensal' : 'Por pacote'}<Money live valor={m.valor} onChange={(v) => setM({ ...m, valor: v })} /></label>
-          <button className="btn ac" disabled={!m.nome.trim()} onClick={() => { act.add('motoristas', { nome: m.nome.trim(), tipo: m.tipo, valor: m.valor, ativo: true }); setM({ nome: '', tipo: 'pacote', valor: 0 }); }}><Icon n="plus" size={18} /> Adicionar</button>
+          <button className="btn ac" disabled={!m.nome.trim()} onClick={() => { { const sep = S.empresas.find((e2) => e2.id === emp)?.separada; act.add('motoristas', { nome: m.nome.trim(), tipo: m.tipo, ativo: true, valor: sep && m.tipo !== 'fixo' ? 0 : m.valor, ...(sep ? { origem: emp, ...(m.tipo !== 'fixo' ? { valores: { [emp]: m.valor } } : {}) } : {}) }); }; setM({ nome: '', tipo: 'pacote', valor: 0 }); }}><Icon n="plus" size={18} /> Adicionar</button>
         </div>
       </div>
 
@@ -249,13 +271,14 @@ export default function Ajustes({ ir }) {
         <H2>Valores e prazos</H2>
         <label className="f" style={{ maxWidth: 320 }}>Valor padrão por pacote entregue (motoristas)<Money valor={S.ajustes.valorPadrao} onChange={(v) => act.ajustes({ valorPadrao: v })} /></label>
         <H2 style={{ marginTop: 24 }}>Empresas ({S.empresas.length})</H2>
-        <p className="sub">“Recebe por pacote” é o valor que a empresa parceira paga a vocês. Sem ele, receita e margem não aparecem no painel. O prazo diz em quantos dias a entrega ainda conta como no prazo.</p>
+        <p className="sub">“Recebe por pacote” é o valor que a empresa parceira paga a vocês. Sem ele, receita e margem não aparecem no painel. O prazo diz em quantos dias a entrega ainda conta como no prazo.{S.empresas.length > 1 ? ' O desconto por meta do dia só deve ser ligado para a parceira cuja entrega é confirmada no sistema (pela planilha ou pela baixa do motorista): sem confirmação, todo dia pareceria abaixo da meta.' : ''}</p>
         <div className="list">
           {S.empresas.map((x) => (
             <div className="item" key={x.id} style={{ alignItems: 'end' }}>
               <label className="f" style={{ flex: '2 1 180px' }}>Nome<Texto valor={x.nome} onSave={(v) => act.upd('empresas', x.id, { nome: v })} /></label>
               <label className="f" style={{ flex: '1 1 130px' }}>Recebe por pacote<Money valor={x.tarifa} onChange={(v) => act.upd('empresas', x.id, { tarifa: v })} /></label>
               <label className="f" style={{ flex: '1 1 100px' }}>Prazo (dias)<input className="inp" type="number" min="0" max="30" value={x.prazoDias} onChange={(ev) => act.upd('empresas', x.id, { prazoDias: Math.max(0, Number(ev.target.value) || 0) })} /></label>
+              {S.empresas.length > 1 && <label className="row small" style={{ flex: '1 1 190px', paddingBottom: 12 }}><input type="checkbox" checked={usaDesconto(x)} onChange={(ev) => act.upd('empresas', x.id, { descontoMeta: ev.target.checked })} /> Usar o desconto por meta do dia</label>}
               <button className="btn sm danger" disabled={S.romaneios.some((r) => r.empresaId === x.id)} title={S.romaneios.some((r) => r.empresaId === x.id) ? 'Tem romaneios importados' : ''} onClick={() => act.del('empresas', x.id)} aria-label={`Remover ${x.nome}`}><Icon n="x" size={14} /></button>
             </div>
           ))}
@@ -264,7 +287,7 @@ export default function Ajustes({ ir }) {
           <label className="f">Nova empresa<input className="inp" value={e.nome} onChange={(ev) => setE({ ...e, nome: ev.target.value })} /></label>
           <label className="f">Recebe por pacote<Money live valor={e.tarifa} onChange={(v) => setE({ ...e, tarifa: v })} /></label>
           <label className="f">Prazo (dias)<input className="inp" type="number" min="0" max="30" value={e.prazoDias} onChange={(ev) => setE({ ...e, prazoDias: Number(ev.target.value) || 0 })} /></label>
-          <button className="btn ac" disabled={!e.nome.trim()} onClick={() => { act.add('empresas', { nome: e.nome.trim(), tarifa: e.tarifa, prazoDias: e.prazoDias }); setE({ nome: '', tarifa: 0, prazoDias: 1 }); }}><Icon n="plus" size={18} /> Cadastrar</button>
+          <button className="btn ac" disabled={!e.nome.trim()} onClick={() => { act.novaEmpresa({ nome: e.nome.trim(), tarifa: e.tarifa, prazoDias: e.prazoDias }); setE({ nome: '', tarifa: 0, prazoDias: 1 }); }}><Icon n="plus" size={18} /> Cadastrar</button>
         </div>
       </div>
 
