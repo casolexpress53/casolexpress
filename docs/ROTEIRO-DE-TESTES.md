@@ -116,7 +116,7 @@ No celular, vale **adicionar à tela inicial** (Android: menu ⋮ do Chrome → 
 - As baixas do motorista chegam ao gestor em até 30 segundos (não é na hora).
 - O GPS dentro de galpão pode errar mais: se precisar, aumente o raio do colaborador.
 - O ponto é um controle interno por localização, **não** um registrador homologado. Vale confirmar com o contador se é exigido. Regras de feriado, hora extra e banco de horas **não** estão incluídas.
-- O backup automático para o Drive ainda não existe.
+- O backup automático para o Drive precisa ser ligado pelo dono em Ajustes → Dados (ver `BACKUP-DRIVE.md`).
 
 ## Se algo der errado
 Mande uma **captura de tela** e diga: o que você estava fazendo, qual aparelho (computador ou celular) e a hora aproximada.

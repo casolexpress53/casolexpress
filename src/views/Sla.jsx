@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { horaBR, hojeBRT, reporteHxH } from '../hxh.js';
-import { brl, dataBR, num, PERIODOS, periodo, valorMotorista } from '../lib.js';
+import { brl, dataBR, num, PERIODOS, periodo } from '../lib.js';
 import { descontoAtraso, regraAtraso, resumoMeta } from '../atraso.js';
 import { avaliarSla, METRICAS_SLA, STATUS_SLA, temAlgumaMeta } from '../sla.js';
 import { act, souDono, useParceira } from '../store.js';
@@ -8,7 +8,7 @@ import { Chips, Icon, Vazio } from '../ui.jsx';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
 import AtrasoDias from '../components/AtrasoDias.jsx';
 import { gerarPdf } from '../pdf.js';
-import { COLUNAS_DESCONTO, linhasDescontos } from '../relatorio-meta.js';
+import { COLUNAS_DESCONTO, linhasDescontosDe } from '../relatorio-meta.js';
 import { avisosPeriodo, textoAvisos } from '../relatorios.js';
 import { isencoesDe } from '../atraso.js';
 import { H2 } from '../components/Recolher.jsx';
@@ -22,7 +22,7 @@ const pctFmt = (v) => `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigi
 const ddmm = (d) => d.slice(8, 10) + '/' + d.slice(5, 7);
 
 /* Quem entregou depois do horário limite no período: ranking de "ofensores", com o detalhe por dia e a opção de isentar (feriado). */
-function Ofensores({ S, linhas, pont, P }) {
+function Ofensores({ S, Ss, linhas, pont, P }) {
   const [aberto, setAberto] = useState('');
   const [f, setF] = useState({ data: '', motivo: 'feriado' });
   const podeEditar = souDono();
@@ -41,7 +41,7 @@ function Ofensores({ S, linhas, pont, P }) {
                 <span><b>{i + 1}. {m.nome}</b><br /><span className="muted small">{num(q.abaixo)} de {num(q.fechados)} dia(s) abaixo da meta de {q.regra.meta}%</span></span>
                 <span className="row">{q.desconto > 0 ? <span className="tag bad">− {brl(q.desconto)}</span> : <span className="muted small">sem desconto</span>}</span>
               </button>
-              {aberto === m.id && <div style={{ padding: '0 4px 14px' }}><AtrasoDias S={S} m={m} ini={P.ini} fim={P.fim} editavel={podeEditar} /></div>}
+              {aberto === m.id && <div style={{ padding: '0 4px 14px' }}>{Ss.map((E) => { const mE = E.motoristas.find((x) => x.id === m.id); return mE && resumoMeta(E, mE, P.ini, P.fim).dias.length > 0 && <div key={E.escopo || 'u'}>{Ss.length > 1 && <h3 className="alvo">{E.empresas[0].nome}</h3>}<AtrasoDias S={E} m={mE} ini={P.ini} fim={P.fim} editavel={podeEditar} /></div>; })}</div>}
             </div>
           ))}
         </div>
@@ -66,8 +66,8 @@ function Ofensores({ S, linhas, pont, P }) {
 
 /* Reporte Hora a Hora por motorista, no mesmo formato da planilha de controle da Casol */
 function Reporte({ ir }) {
-  const { G, S } = useParceira(true);
-  const parc = G.empresas.length > 1 ? S.empresas[0]?.nome : '';
+  const { G, S, Ss, todas } = useParceira();
+  const parc = todas ? 'Todas' : G.empresas.length > 1 ? S.empresas[0]?.nome : '';
   const hoje = hojeBRT();
   const ultimo = useMemo(() => S.romaneios.map((r) => r.data).filter((d) => d <= hoje).sort().pop() || hoje, [S.romaneios, hoje]);
   const [modo, setModo] = useState('dia');
@@ -76,7 +76,7 @@ function Reporte({ ir }) {
   const [ate, setAte] = useState('');
   const P = modo === 'dia' ? { ini: dia || ultimo, fim: dia || ultimo } : modo === 'datas' ? { ini: de || ultimo, fim: ate || hoje } : periodo(modo);
   const { linhas, tot } = useMemo(() => reporteHxH(S, P.ini, P.fim, hoje), [S, P.ini, P.fim, hoje]);
-  const pont = useMemo(() => { const o = {}; let ab = 0, desc = 0, fech = 0; for (const l of linhas) { const m = S.motoristas.find((x) => x.id === l.motoristaId); if (!m) continue; const q = resumoMeta(S, m, P.ini, P.fim); o[l.motoristaId] = q; ab += q.abaixo; fech += q.fechados; desc += q.desconto; } return { por: o, ab, fech, desc }; }, [S, linhas, P.ini, P.fim]);
+  const pont = useMemo(() => { const o = {}; let ab = 0, desc = 0, fech = 0; for (const E of Ss) { const ms = new Map(E.motoristas.map((x) => [x.id, x])); for (const l of linhas) { const m = ms.get(l.motoristaId); if (!m) continue; const q = resumoMeta(E, m, P.ini, P.fim), t = (o[l.motoristaId] ||= { regra: null, abaixo: 0, fechados: 0, desconto: 0 }); t.regra ||= q.regra; for (const k of ['abaixo', 'fechados', 'desconto']) t[k] += q[k]; ab += q.abaixo; fech += q.fechados; desc += q.desconto; } } return { por: o, ab, fech, desc }; }, [S, linhas, P.ini, P.fim]); // eslint-disable-line react-hooks/exhaustive-deps
   const regraG = S.ajustes.reducaoAtraso?.ativo ? S.ajustes.reducaoAtraso : null;
   const sub = `${dataBR(P.ini)} a ${dataBR(P.fim)}${parc ? ` · ${parc}` : ''}`;
   /* PDFs: TODOS os motoristas (os sem pacotes no período aparecem zerados) e avisos do que ficou de fora. */
@@ -92,7 +92,7 @@ function Reporte({ ir }) {
     resumo: [['Motoristas no relatório', num(S.motoristas.length)], ['Performance geral', tot.carregados ? pctFmt(tot.performance) : '—'], ['Carregados', num(tot.carregados)], ['Entregues', num(tot.ent)], ['Total descontado', brl(pont.desc)]],
     nota: [textoAvisos(avisos), 'Performance = entregues ÷ carregados. Dias abaixo da meta: pacotes entregues até o horário de corte ÷ carregados no dia, abaixo da meta definida em Ajustes.'].filter(Boolean).join('\n\n'),
   });
-  const pdfDescontos = () => { const lista = S.motoristas.filter((m) => m.tipo !== 'fixo'); const r = linhasDescontos(S, lista, P.ini, P.fim); return gerarPdf({ titulo: 'Descontos por meta do dia', subtitulo: sub, arquivo: `descontos-${parc ? `${parc}-` : ''}${P.ini}-${P.fim}.pdf`, colunas: COLUNAS_DESCONTO, linhas: r.linhas, resumo: [['Motoristas no relatório', num(lista.length)], ['Dias analisados', num(r.dias)], ['Dias abaixo da meta', num(r.abaixo)], ['Total descontado', brl(r.total)]], nota: [textoAvisos(avisos), 'Abaixo da meta: desconto em todos os pacotes carregados no dia. Dias isentos não descontam.'].filter(Boolean).join('\n\n') }); };
+  const pdfDescontos = () => { const lista = S.motoristas.filter((m) => m.tipo !== 'fixo'); const r = linhasDescontosDe(Ss, (m) => m.tipo !== 'fixo')(P.ini, P.fim); return gerarPdf({ titulo: 'Descontos por meta do dia', subtitulo: sub, arquivo: `descontos-${parc ? `${parc}-` : ''}${P.ini}-${P.fim}.pdf`, colunas: COLUNAS_DESCONTO, linhas: r.linhas, resumo: [['Motoristas no relatório', num(lista.length)], ['Dias analisados', num(r.dias)], ['Dias abaixo da meta', num(r.abaixo)], ['Total descontado', brl(r.total)]], nota: [textoAvisos(avisos), 'Abaixo da meta: desconto em todos os pacotes carregados no dia. Dias isentos não descontam.'].filter(Boolean).join('\n\n') }); };
   const semPrazo = !S.ajustes.prazosCidade || !Object.keys(S.ajustes.prazosCidade).length;
   return (
     <>
@@ -106,7 +106,7 @@ function Reporte({ ir }) {
       </div>
       {avisos.length > 0 && <div className="card" role="status" style={{ padding: 12, borderColor: 'var(--ac)', marginBottom: 12 }}><b className="small">Atenção: o que está fora dos números</b><ul className="small" style={{ margin: '6px 0 0 18px', padding: 0 }}>{avisos.map((x) => <li key={x}>{x}</li>)}</ul></div>}
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}><button className="btn sm" onClick={pdfSla}><Icon n="print" size={16} /> SLA do período (PDF)</button><button className="btn sm" onClick={pdfDescontos}><Icon n="print" size={16} /> Descontos por dia (PDF)</button></div>
-      {S.ajustes.reducaoAtraso?.ativo ? null : <p className="small muted">O desconto por meta do dia está <b>desligado</b>{parc ? ` para ${parc}` : ''}. Ligue em Ajustes{parc ? ' → Parceiras' : ' → Desconto por meta do dia'}.</p>}
+      {S.ajustes.reducaoAtraso?.ativo ? null : <p className="small muted">O desconto por meta do dia está <b>desligado</b>{parc && !todas ? ` para ${parc}` : ''}. Ligue em Ajustes{parc && !todas ? ' → Parceiras' : ' → Desconto por meta do dia'}.</p>}
       {semPrazo && <p className="small muted">Prazo por cidade ainda não cadastrado: todas as cidades contam como D + 0 (vence no dia do carregamento). <button className="btn sm" onClick={() => ir?.('ajustes')}>Cadastrar prazos</button></p>}
       <div className="grid g3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', margin: '10px 0' }}>
         <div className="card"><div className="k-l">Performance</div><div className="k-v">{tot.carregados ? pctFmt(tot.performance) : '—'}</div></div>
@@ -146,14 +146,14 @@ function Reporte({ ir }) {
         </table></div>
       )}
     </div>
-    <Ofensores S={S} linhas={linhas} pont={pont} P={P} />
+    <Ofensores S={S} Ss={Ss} linhas={linhas} pont={pont} P={P} />
     </>
   );
 }
 
 /* Gestão: reporte igual ao controle da Casol e, abaixo, as metas acordadas (definidas em Ajustes). */
 export default function Sla({ ir }) {
-  const { S } = useParceira(true);
+  const { S, Ss } = useParceira();
   const per = useFiltroPeriodo('mes', { tudo: false });
   const P = useMemo(() => per.P, [per.P.ini, per.P.fim]); // eslint-disable-line react-hooks/exhaustive-deps
   const linhas = useMemo(() => {
@@ -189,7 +189,7 @@ export default function Sla({ ir }) {
                   <td><b>{m.nome}</b></td>
                   <td><span className={`tag ${cls}`}>{rot}{r.status === 'abaixo' ? ` (${r.abaixo})` : ''}</span></td>
                   {METRICAS_SLA.map((x) => <td key={x.k}><CelulaSla r={r.regras.find((g) => g.k === x.k)} /></td>)}
-                  <td className="small">{(() => { const e = descontoAtraso(S, m, P.ini, P.fim, valorMotorista(S, m)); return e.total > 0 ? <span className="tag bad">− {brl(e.total)} ({num(e.pacotes)} pacote(s) fora do horário)</span> : regraAtraso(S, m) ? <span className="muted">sem atraso</span> : <span className="muted">—</span>; })()}</td>
+                  <td className="small">{(() => { const e = { total: 0, pacotes: 0 }; for (const E of Ss) { const mE = E.motoristas.find((x) => x.id === m.id); if (!mE) continue; const d = descontoAtraso(E, mE, P.ini, P.fim); e.total += d.total; e.pacotes += d.pacotes; } return e.total > 0 ? <span className="tag bad">− {brl(e.total)} ({num(e.pacotes)} pacote(s) fora do horário)</span> : regraAtraso(S, m) ? <span className="muted">sem atraso</span> : <span className="muted">—</span>; })()}</td>
                   <td className="r">{num(r.entregues)}</td>
                 </tr>
               );

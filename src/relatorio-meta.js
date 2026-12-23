@@ -6,6 +6,18 @@ export const COLUNAS_DESCONTO = ['Motorista', 'Dia', 'Carregou', 'Entregou até 
 const RESULT = { bateu: 'Bateu a meta', abaixo: 'Abaixo da meta', isento: 'Isento', andamento: 'Em andamento' };
 const pct = (v) => (v == null ? '—' : `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
 
+/* Várias parceiras: junta as que têm a regra ligada, com o nome da parceira ao lado do motorista. */
+export function linhasDescontosDe(Ss, filtro) {
+  return (ini, fim) => {
+    const r = { linhas: [], total: 0, dias: 0, abaixo: 0 };
+    for (const E of Ss.length > 1 ? Ss.filter((x) => x.ajustes.reducaoAtraso?.ativo) : Ss) {
+      const x = linhasDescontos(E, E.motoristas.filter(filtro).map((m) => (Ss.length > 1 ? { ...m, nome: `${m.nome} · ${E.empresas[0].nome}` } : m)), ini, fim);
+      r.linhas.push(...x.linhas); r.total += x.total; r.dias += x.dias; r.abaixo += x.abaixo;
+    }
+    return r;
+  };
+}
+
 export function linhasDescontos(S, motoristas, ini, fim) {
   const linhas = []; let total = 0, dias = 0, abaixo = 0;
   for (const m of motoristas) {

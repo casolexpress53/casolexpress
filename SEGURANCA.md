@@ -37,6 +37,6 @@ Estado em 18/11/2026 (projeto `peyesvlhklyqngwzggem`, São Paulo): **banco aplic
 ## 4. Backup
 Camadas, da mais para a menos importante:
 1. **Backup nativo do Supabase** **[você]**: confirme o plano no painel. Backups diários restauráveis dependem do plano pago (Pro); no gratuito não há, e o projeto pausa após uma semana sem uso. Para uma operação de entregas, use plano pago. PITR (restauração por minuto) é opcional.
-2. **Cópia independente no Drive da Casol** (proposta, ainda **não implementada**): tarefa diária no Cloudflare (Cron Trigger) que exporta as tabelas e envia um arquivo datado, **criptografado**, para uma pasta do Drive da Casol, mantendo 30 dias. A chave `service_role` e o acesso ao Drive ficam como segredos da tarefa, nunca no front. Depende de: (a) acesso à conta Google da **Casol** (o conector desta sessão enxerga o Drive da Astrovia, não o da Casol); (b) o schema aplicado.
+2. **Cópia diária no Drive da Casol**: `supabase/backup.sql` + script na conta Google da empresa, ligado pelo dono em Ajustes → Dados. Passo a passo e restauração em `docs/BACKUP-DRIVE.md`. Os arquivos **não são criptografados**: a proteção é a da conta Google (use verificação em duas etapas e não compartilhe a pasta).
 3. **Código**: no GitHub (`astroviasolutions/CassolExpress`). O modelo 3D original fica em `assets-src/` (fora do Git) e no zip enviado ao Drive.
 4. **Teste de restauração**: um backup que nunca foi restaurado não vale. Fazer 1 restauração de teste antes de operar com dado real.

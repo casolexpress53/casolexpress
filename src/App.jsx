@@ -36,16 +36,15 @@ const NAV = [
   ['rastreador', 'Rastreador', 'Veículos e integração com rastreamento', 'pin', Rastreador],
   ['ajustes', 'Ajustes', 'Motoristas, valores e prazos', 'sliders', Ajustes],
 ];
-/* telas em que a parceira do topo separa os números. Em SLA e Comissão não existe "todas": cada parceira tem a sua regra e o seu acerto. */
-const COM_PARCEIRA = { painel: true, romaneio: true, entregas: true, sla: false, comissao: false };
+/* telas em que a parceira do topo separa os números. "Todas" mostra a operação inteira. */
+const COM_PARCEIRA = new Set(['painel', 'romaneio', 'entregas', 'sla', 'comissao']);
 
 function SeletorParceira({ aba }) {
-  const todas = COM_PARCEIRA[aba];
-  const { G, emp } = useParceira(!todas);
-  if (todas === undefined || G.empresas.length < 2) return null;
+  const { G, emp } = useParceira();
+  if (!COM_PARCEIRA.has(aba) || G.empresas.length < 2) return null;
   return (
     <div className="parceiras" role="group" aria-label="Parceira">
-      {[...(todas ? [{ id: '', nome: 'Todas' }] : []), ...G.empresas].map((e) => (
+      {[{ id: '', nome: 'Todas' }, ...G.empresas].map((e) => (
         <button key={e.id} type="button" className={emp === e.id ? 'on' : ''} aria-pressed={emp === e.id} onClick={() => definirParceira(e.id)}>{e.nome}</button>
       ))}
     </div>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { dataBR, hoje, num } from '../lib.js';
-import { analisar, familia, parecidos, TITULO_FORMATO } from '../romaneio-lib.js';
+import { analisar, chaveNome, familia, TITULO_FORMATO } from '../romaneio-lib.js';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
 import { linhasExemplo } from '../seed.js';
 import { act, getState, useParceira } from '../store.js';
@@ -15,28 +15,40 @@ async function lerArquivo(file) {
 
 const COLUNA = { codigo: 'código', endereco: 'endereço', cidade: 'cidade', bairro: 'bairro', cliente: 'cliente', entregador: 'entregador', codEntregador: 'código do entregador', situacao: 'situação', leitura: 'última leitura', carregadoEm: 'saiu para entrega', horaEntrega: 'hora da entrega' };
 
-/* Entregadores da planilha que o sistema não conhece: cadastrar como novo ou ligar a um motorista que já existe.
-   Ligar guarda o código/nome da plataforma no motorista, então na próxima planilha ele já é reconhecido. */
-function SemCadastro({ lista, motoristas, onAplicar }) {
-  const sug = useMemo(() => new Map(lista.map((f) => [f.chave, parecidos(f.nome, motoristas)])), [lista, motoristas]);
-  const [mudou, setMudou] = useState({});
-  const liga = Object.fromEntries(lista.map((f) => [f.chave, mudou[f.chave] ?? sug.get(f.chave).certo?.id ?? '']));
-  const ordem = (f) => (sug.get(f.chave).certo ? 0 : sug.get(f.chave).talvez.length ? 1 : 2);
-  const ordenada = [...lista].sort((a, b) => ordem(a) - ordem(b) || b.pacotes - a.pacotes);
-  const nLig = lista.filter((f) => liga[f.chave]).length;
+/* Quem é cada entregador da planilha. Quem já está cadastrado entra vinculado sozinho; só nome parecido vira pergunta.
+   O vínculo guarda o código/nome da plataforma no motorista, então na próxima planilha ele já é reconhecido. */
+function Vinculos({ lista, motoristas, onEscolher }) {
+  const de = (e) => lista.filter((f) => f.estado === e);
+  const decidir = de('decidir'), vinc = de('vinculado'), novos = de('novo');
+  const outros = (f) => (
+    <select className="sel" value="" onChange={(e) => e.target.value && onEscolher(f.chave, e.target.value)} aria-label={`Vincular ${f.nome} a um motorista cadastrado`}>
+      <option value="">Vincular a outro…</option>{motoristas.map((m) => <option key={m.id} value={m.id}>{m.nome}{m.ativo === false ? ' (desligado)' : ''}</option>)}
+    </select>
+  );
+  const quem = (f, extra) => <span><b>{f.nome}</b><br /><span className="muted">{num(f.pacotes)} pacote(s){f.codigos.length ? ` · ${f.codigos.join(', ')}` : ''}</span>{extra}</span>;
   return (
-    <div style={{ marginTop: 16 }}>
-      <p className="small"><b>{lista.length} entregador(es) da planilha não foram reconhecidos pelo nome ou código.</b> Quem já está cadastrado com o nome completo vem ligado ao próprio cadastro, sem duplicar. Confira os primeiros da lista; os demais entram como novos.</p>
-      <div className="list small rolagem">
-        {ordenada.map((f) => (
-          <div className="item" key={f.chave}><span><b>{f.nome}</b><br /><span className="muted">{num(f.pacotes)} pacote(s){f.codigos.length ? ` · ${f.codigos.join(', ')}` : ''}</span>{sug.get(f.chave).certo ? <><br /><b>Já cadastrado</b></> : sug.get(f.chave).talvez.length > 0 && <><br />Mesmo primeiro nome: {sug.get(f.chave).talvez.map((m) => m.nome).join(', ')}. É a mesma pessoa?</>}</span>
-            <select className="sel" style={{ width: 210 }} value={liga[f.chave] || ''} onChange={(e) => setMudou({ ...mudou, [f.chave]: e.target.value })} aria-label={`Cadastro de ${f.nome}`}>
-              <option value="">Cadastrar como novo</option>{motoristas.map((m) => <option key={m.id} value={m.id}>É o mesmo que {m.nome}{m.ativo === false ? ' (desligado)' : ''}</option>)}
-            </select></div>
-        ))}
-      </div>
-      <button className="btn sm" style={{ marginTop: 10 }} onClick={() => onAplicar(liga)}><Icon n="plus" size={16} /> {nLig ? `Ligar ${nLig} e cadastrar ${lista.length - nLig}` : `Cadastrar esses ${lista.length} motoristas`} e atribuir as paradas</button>
-      <p className="small muted" style={{ marginTop: 6 }}>Quem é novo entra como “por pacote” <b>sem valor cadastrado</b>, e quem foi ligado também fica sem valor <b>nesta parceira</b>: defina em Ajustes → Motoristas. Sem isso o acerto sai R$ 0,00 e o sistema avisa na Comissão e no Painel.</p>
+    <div className="vinculos small">
+      {decidir.length > 0 && <section>
+        <h3>Quem é? ({decidir.length})</h3>
+        <p>O nome é parecido com o de alguém já cadastrado, ou foi desvinculado. Escolha para liberar a importação.</p>
+        <div className="list">{decidir.map((f) => (
+          <div className="item" key={f.chave}>{quem(f)}
+            <span className="row">{f.talvez.map((m) => <button className="btn sm" key={m.id} onClick={() => onEscolher(f.chave, m.id)}>É {m.nome}{m.ativo === false ? ' (desligado)' : ''}</button>)}
+              <button className="btn sm" onClick={() => onEscolher(f.chave, 'novo')}><Icon n="plus" size={14} /> {f.talvez.length ? 'É outra pessoa' : 'Cadastrar como novo'}</button>{outros(f)}</span></div>
+        ))}</div>
+      </section>}
+      {vinc.length > 0 && <section>
+        <h3>Vinculados aos motoristas cadastrados ({vinc.length})</h3>
+        <div className="list rolagem">{vinc.map((f) => (
+          <div className="item" key={f.chave}>{quem(f, <><br /><Icon n="check" size={14} /> {f.mo.nome}{f.mo.ativo === false ? ' (desligado)' : ''}</>)}
+            <button className="btn sm" onClick={() => onEscolher(f.chave, '')} aria-label={`Desvincular ${f.nome}`}>Desvincular</button></div>
+        ))}</div>
+      </section>}
+      {novos.length > 0 && <section>
+        <h3>Novos ({novos.length})</h3>
+        <p>Ninguém cadastrado com nome parecido. São cadastrados ao importar, <b>sem valor por pacote</b>: defina em Ajustes → Motoristas, senão o acerto sai R$ 0,00.</p>
+        <div className="list rolagem">{novos.map((f) => <div className="item" key={f.chave}>{quem(f)}{outros(f)}</div>)}</div>
+      </section>}
     </div>
   );
 }
@@ -62,25 +74,40 @@ export default function Romaneio() {
       if (!linhas.length) return setErro('A planilha está vazia.');
       const r = analisar(linhas, G, emp, data);
       if (r.erro) return setErro(r.erro);
-      setBrutas(linhas); setPrev({ ...r, arquivo: file.name });
+      setBrutas(linhas); setPrev({ ...r, arquivo: file.name, escolhas: {} });
     } catch { setErro('Não consegui ler esse arquivo. Use .xlsx, .xls ou .csv.'); }
   }
-  const exemplo = () => { setErro(''); const r = analisar(linhasExemplo(36, Math.floor(Math.random() * 900) + 100), G, emp, data); setPrev({ ...r, arquivo: 'exemplo-fictício.xlsx' }); };
-  const cadastrarMotoristas = (liga) => {
-    for (const f of prev.semCad) {
-      const m = getState().motoristas.find((x) => x.id === liga[f.chave]);
-      if (m) act.upd('motoristas', m.id, { codigos: [...new Set([...(m.codigos || []), ...f.codigos])], apelidos: [...new Set([...(m.apelidos || []), f.chave])], valores: { ...m.valores, ...(empresa?.separada && m.valores?.[emp] == null ? { [emp]: 0 } : {}) } });
-      else act.add('motoristas', { nome: f.nome, tipo: 'pacote', valor: 0, ativo: true, ...(empresa?.separada ? { origem: emp } : {}), ...(f.codigos.length ? { codigos: f.codigos } : {}) });   // valor 0 = usa o valor padrão de Ajustes
+  const exemplo = () => { setErro(''); const l = linhasExemplo(36, Math.floor(Math.random() * 900) + 100); setBrutas(l); setPrev({ ...analisar(l, G, emp, data), arquivo: 'exemplo-fictício.xlsx', escolhas: {} }); };
+  const escolher = (chave, v) => { const esc = { ...prev.escolhas, [chave]: v }; setPrev({ ...analisar(brutas, G, emp, data, esc), arquivo: prev.arquivo, escolhas: esc }); };
+  /* grava os vínculos e cadastra os novos; devolve quem é cada entregador, já com id */
+  const gravarVinculos = () => {
+    const ids = {};
+    for (const f of prev.entregadores) {
+      const decidido = prev.escolhas[f.chave] !== undefined;
+      if (decidido) for (const x of getState().motoristas) {   // o vínculo antigo sai do outro motorista, senão voltaria na próxima planilha
+        if (x.id === f.mo?.id || !((x.codigos || []).some((c) => f.codigos.includes(c)) || (x.apelidos || []).includes(f.chave))) continue;
+        act.upd('motoristas', x.id, { codigos: (x.codigos || []).filter((c) => !f.codigos.includes(c)), apelidos: (x.apelidos || []).filter((a) => a !== f.chave) });
+      }
+      if (!f.mo) { ids[f.chave] = act.add('motoristas', { nome: f.nome, tipo: 'pacote', valor: 0, ativo: true, ...(empresa?.separada ? { origem: emp } : {}), ...(f.codigos.length ? { codigos: f.codigos } : {}) }); continue; }   // valor 0 = usa o valor padrão de Ajustes
+      if (decidido) ids[f.chave] = f.mo.id;
+      const m = getState().motoristas.find((x) => x.id === f.mo.id), dono = new Set(getState().motoristas.filter((x) => x.id !== m.id).flatMap((x) => x.codigos || []));
+      const codigos = f.codigos.filter((c) => !(m.codigos || []).includes(c) && !dono.has(c));
+      const apelido = chaveNome(m.nome) !== f.chave && !(m.apelidos || []).includes(f.chave);
+      if (codigos.length || apelido) act.upd('motoristas', m.id, { ...(codigos.length ? { codigos: [...(m.codigos || []), ...codigos] } : {}), ...(apelido ? { apelidos: [...(m.apelidos || []), f.chave] } : {}) });
     }
-    setPrev({ ...analisar(brutas, getState(), emp, data), arquivo: prev.arquivo });
+    return ids;
   };
+  const conta = (e) => (prev ? prev.entregadores.filter((f) => f.estado === e).length : 0);
+  const faltaDecidir = conta('decidir'), novos = conta('novo');
   // planilha de um sistema na parceira de outro: quase sempre é a parceira errada escolhida no topo
   const esperado = empresa?.formato || (empresa?.separada ? '' : 'padrao');
   const trocada = !!prev && !!esperado && familia(esperado) !== familia(prev.formato);
   const confirmar = () => {
     if (trocada && !window.confirm(`Esta planilha NÃO é do formato que ${empresa.nome} costuma usar. Importar em ${empresa.nome} mesmo assim?`)) return;
     if (empresa?.separada && !empresa.formato) act.upd('empresas', emp, { formato: prev.formato });
-    act.importar({ empresaId: emp, data, arquivo: prev.arquivo, paradas: prev.paradas, atualizacoes: prev.atualizacoes }); setPrev(null);
+    const quemE = gravarVinculos();   // antes de ler o estado: a conta é refeita já com os novos cadastrados
+    const r = analisar(brutas, getState(), emp, data, quemE);
+    act.importar({ empresaId: emp, data, arquivo: prev.arquivo, paradas: r.paradas, atualizacoes: r.atualizacoes }); setPrev(null);
   };
 
   const semMot = useMemo(() => {
@@ -132,18 +159,18 @@ export default function Romaneio() {
             <div><div className="k-v">{num(prev.pacotes)}</div><div className="k-s">pacotes únicos</div></div>
             <div><div className="k-v">{num(prev.paradas.length)}</div><div className="k-s">paradas (agrupadas por endereço)</div></div>
             <div><div className="k-v">{num(prev.jaExistiam || 0)}</div><div className="k-s">já estavam no sistema</div></div>
-            <div><div className="k-v">{num(prev.atribuidas)}</div><div className="k-s">já com motorista</div></div>
+            <div><div className="k-v">{num(prev.atribuidas)}</div><div className="k-s">já com motorista cadastrado</div></div>
           </div>
           {(prev.entregasAtualizadas > 0 || prev.motoristasAtribuidos > 0 || prev.reatribuidos > 0) && <div className="small" style={{ marginTop: 12 }}><p><b>Pacotes que já estavam no sistema serão atualizados pela planilha:</b> {num(prev.entregasAtualizadas)} passam a constar como entregues, {num(prev.motoristasAtribuidos)} sem motorista recebem o entregador da planilha e {num(prev.reatribuidos)} trocam de motorista.</p>{prev.trocas?.length > 0 && <p className="muted">Trocas: {prev.trocas.slice(0, 6).map(([t, n]) => `${t} (${num(n)})`).join(' · ')}{prev.trocas.length > 6 ? '…' : ''}</p>}</div>}
-          {!prev.paradas.length && !prev.atualizacoes?.length && !prev.noutra.length && <p className="small muted" style={{ marginTop: 12 }}>Nada novo nesta planilha: todos os pacotes já estavam no sistema e nada mudou.</p>}
+          {!prev.paradas.length && !prev.atualizacoes?.length && !prev.noutra.length && !novos && !faltaDecidir && <p className="small muted" style={{ marginTop: 12 }}>Nada novo nesta planilha: todos os pacotes já estavam no sistema e nada mudou.</p>}
           {prev.redatados > 0 && <p className="small" style={{ marginTop: 12 }}><b>{num(prev.redatados)} pacote(s) serão movidos para o dia em que foram carregados</b> (é esse dia que conta para a regra de atraso e para a quinzena): {prev.diasMovidos.slice(0, 8).map(([d, n]) => `${dataBR(d)} (${num(n)})`).join(' · ')}.</p>}
           {prev.entreguesPlat > 0 && <p className="small" style={{ marginTop: 12 }}><b>{num(prev.entreguesPlat)} pacote(s) já constam como entregues na plataforma.</b> Eles entram como <b>entregues</b> (com o horário da entrega da planilha), e não como pendentes.</p>}
           {prev.enderecosCompletados > 0 && <p className="small" style={{ marginTop: 12 }}><b>{num(prev.enderecosCompletados)} parada(s) sem endereço</b> serão completadas com o endereço desta planilha.</p>}
           {prev.foraDaBase > 0 && <p className="small muted" style={{ marginTop: 12 }}>{num(prev.foraDaBase)} pacote(s) em trânsito ou em devolução ficaram de fora: não estão com vocês para entregar.</p>}
           {prev.sumiram > 0 && <p className="small" style={{ marginTop: 12 }}><b>{num(prev.sumiram)} pacote(s) pendentes no sistema não aparecem nesta planilha.</b> Podem ter sido entregues ou devolvidos, mas ela não diz qual. Continuam pendentes até o motorista dar baixa.</p>}
-          {prev.semCad.length > 0 && <SemCadastro lista={prev.semCad} motoristas={G.motoristas} onAplicar={cadastrarMotoristas} />}
+          {prev.entregadores.length > 0 && <Vinculos lista={prev.entregadores} motoristas={G.motoristas} onEscolher={escolher} />}
           <p className="small muted" style={{ marginTop: 12 }}>Colunas lidas: {Object.entries(prev.colunas || {}).filter(([k]) => k !== 'enderecoPorConteudo' && k !== 'formato').map(([k, v]) => `${COLUNA[k] || k} = “${v}”`).join(' · ')}.</p>
-          <div className="row" style={{ marginTop: 16 }}><button className="btn dark" disabled={!prev.paradas.length && !prev.atualizacoes.length} onClick={confirmar}><Icon n="check" size={18} /> {prev.paradas.length ? 'Importar romaneio' : 'Atualizar o que já existe'}</button><button className="btn" onClick={() => setPrev(null)}>Cancelar</button></div>
+          <div className="row" style={{ marginTop: 16 }}><button className="btn dark" disabled={faltaDecidir > 0 || (!prev.paradas.length && !prev.atualizacoes.length && !novos)} onClick={confirmar}><Icon n="check" size={18} /> {prev.paradas.length ? 'Importar romaneio' : 'Atualizar o que já existe'}</button><button className="btn" onClick={() => setPrev(null)}>Cancelar</button>{faltaDecidir > 0 && <span className="small" role="status">Falta dizer quem é: {faltaDecidir} entregador(es).</span>}</div>
         </div>
       )}
 

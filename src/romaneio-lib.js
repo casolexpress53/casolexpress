@@ -67,14 +67,14 @@ export function limparNome(s) {
 export const chaveNome = (s) => norm(limparNome(s));
 
 /* O entregador da planilha já está cadastrado com o nome escrito de outro jeito? (a plataforma põe a cidade junto: "FULANO DE TAL (SULINA)")
-   certo: nome completo igual, já vem marcado na tela · talvez: só o primeiro nome bate, a pessoa decide */
+   certo: nome completo igual, já entra vinculado · talvez: mesmo primeiro nome ("Samuel L", "Samuel M") ou dois nomes em comum, a pessoa decide */
 const partes = (s) => chaveNome(s).split(' ').filter((p) => p && !PARTICULAS.has(p));
 export function parecidos(nome, motoristas) {
   const inteiro = new Set(partes(nome)), semCidade = partes(String(nome).split('(')[0]).join(' ');
   const certos = motoristas.filter((m) => { const p = partes(m.nome); return (p.length >= 2 && p.join(' ') === semCidade) || (p.length >= 3 && p.every((x) => inteiro.has(x))); });
   if (certos.length === 1) return { certo: certos[0], talvez: [] };
   const primeiro = semCidade.split(' ')[0];
-  return { certo: null, talvez: certos.length ? certos : motoristas.filter((m) => partes(m.nome)[0] === primeiro) };
+  return { certo: null, talvez: certos.length ? certos : motoristas.filter((m) => { const p = partes(m.nome); return p[0] === primeiro || new Set(p.filter((x) => x.length > 1 && inteiro.has(x))).size >= 2; }) };
 }
 
 /* "FRANCISCO BELTRAO" e "Francisco Beltrão" viram a mesma cidade (fica a forma melhor escrita) */
@@ -101,7 +101,8 @@ function instante(v, dataRota) {
   return dataRota ? new Date(`${dataRota}T12:00:00-03:00`).toISOString() : null;
 }
 
-export function analisar(linhas, S, empresaId, data) {
+/* escolhas: o que a pessoa decidiu na conferência, por entregador da planilha · id = é esse motorista · 'novo' = cadastrar · '' = desvinculado, falta decidir */
+export function analisar(linhas, S, empresaId, data, escolhas = {}) {
   const m = mapear(linhas);
   if (!m.codigo || !m.endereco) {
     const cab = Object.keys(linhas[0] || {}).slice(0, 12).join(', ');
@@ -119,8 +120,26 @@ export function analisar(linhas, S, empresaId, data) {
   // o código do entregador na plataforma vale mais do que o nome (lá o nome traz a cidade junto: "FULANO (PALMAS)")
   const porNome = new Map(), porCodigo = new Map();
   for (const x of S.motoristas) { porNome.set(chaveNome(x.nome), x); for (const a of x.apelidos || []) if (!porNome.has(a)) porNome.set(a, x); for (const c of x.codigos || []) porCodigo.set(c, x); }
+  const porId = new Map(S.motoristas.map((x) => [x.id, x])), entregadores = new Map();
+  const quemE = (nomeEnt, codEnt) => {
+    const k = chaveNome(nomeEnt);
+    let f = entregadores.get(k);
+    if (!f) {
+      const esc = escolhas[k];
+      f = { chave: k, nome: limparNome(nomeEnt), codigos: [], pacotes: 0, mo: null, talvez: [], estado: 'vinculado' };
+      if (esc === undefined) {
+        f.mo = porCodigo.get(codEnt) || porNome.get(k) || null;
+        if (!f.mo) { const p = parecidos(nomeEnt, S.motoristas); f.mo = p.certo; f.talvez = p.talvez; }
+      } else f.mo = porId.get(esc) || null;
+      if (!f.mo) f.estado = esc === 'novo' || (esc === undefined && !f.talvez.length) ? 'novo' : 'decidir';
+      entregadores.set(k, f);
+    }
+    f.pacotes++; if (codEnt && !f.codigos.includes(codEnt)) f.codigos.push(codEnt);
+    // o mesmo nome com outro código já conhecido: vale o código, a não ser que a pessoa tenha decidido
+    return escolhas[k] === undefined && porCodigo.get(codEnt) || f.mo;
+  };
   const enderecos = new Map(), noutra = new Map(); let foraDaBase = 0;
-  const vistos = new Set(), vistosEx = new Set(), grupos = new Map(), faltam = new Map();
+  const vistos = new Set(), vistosEx = new Set(), grupos = new Map();
   const info = new Map();   // paradaId -> pacotes dela que aparecem na planilha, com o entregador e a situação de lá
   let repetidos = 0, entreguesPlat = 0, jaExistiam = 0;
   for (const l of linhas) {
@@ -134,8 +153,7 @@ export function analisar(linhas, S, empresaId, data) {
     const end = endBruto || `Endereço não informado · ${cod}`;   // não perde o pacote: cada um vira uma parada própria
     const nomeEnt = m.entregador ? String(l[m.entregador] ?? '').trim() : '';
     const codEnt = m.codEntregador ? String(l[m.codEntregador] ?? '').trim() : '';
-    const mo = porCodigo.get(codEnt) || (nomeEnt ? porNome.get(chaveNome(nomeEnt)) : null);
-    if (nomeEnt && !mo) { const k = chaveNome(nomeEnt), f = faltam.get(k) || { chave: k, nome: limparNome(nomeEnt), codigos: [], pacotes: 0 }; f.pacotes++; if (codEnt && !f.codigos.includes(codEnt)) f.codigos.push(codEnt); faltam.set(k, f); }
+    const mo = nomeEnt ? quemE(nomeEnt, codEnt) : porCodigo.get(codEnt);
     const entregue = m.situacao ? foiEntregue(l[m.situacao]) : false;
     const carga = m.carregadoEm && (!m.leitura || /rota de entrega/.test(leitura)) ? instante(l[m.carregadoEm], '') : null;   // quando o pacote foi carregado
     const dia = carga ? diaBR(carga) : data;                               // o dia da rota é o dia do carregamento
@@ -167,9 +185,10 @@ export function analisar(linhas, S, empresaId, data) {
   // O entregador da planilha vale mais do que o que está no sistema (ex.: paradas distribuídas à mão antes de o motorista
   // ser cadastrado). Cada parada existente é reorganizada por entregador/situação; só gera mudança se algo for diferente.
   const nomeDe = new Map(S.motoristas.map((x) => [x.id, x.nome]));
+  const paradaDe = new Map(S.paradas.map((x) => [x.id, x]));
   const atualizacoes = []; let entregasAtualizadas = 0, motoristasAtribuidos = 0, reatribuidos = 0, redatados = 0; const trocas = new Map(), diasMovidos = new Map();
   for (const [id, lista] of info) {
-    const p = S.paradas.find((x) => x.id === id), mapa = new Map(lista.map((x) => [x.cod, x]));
+    const p = paradaDe.get(id), mapa = new Map(lista.map((x) => [x.cod, x]));
     const diaAtual = romPor.get(p.romaneioId)?.data || data;
     const grupos2 = new Map();
     for (const cod of p.pacotes) {
@@ -201,7 +220,7 @@ export function analisar(linhas, S, empresaId, data) {
   const paradas = [...grupos.values()];
   return {
     paradas, pacotes: vistos.size, repetidos, jaExistiam, atualizacoes, entregasAtualizadas, motoristasAtribuidos, reatribuidos, redatados, diasMovidos: [...diasMovidos.entries()].sort((x, y) => x[0].localeCompare(y[0])), trocas: [...trocas.entries()].sort((x, y) => y[1] - x[1]), entreguesPlat, atribuidas: paradas.filter((p) => p.motoristaId).length,
-    semCad: [...faltam.values()].sort((a, b) => b.pacotes - a.pacotes), colunas: m, formato: m.formato || 'padrao',
+    entregadores: [...entregadores.values()].sort((a, b) => b.pacotes - a.pacotes), colunas: m, formato: m.formato || 'padrao',
     foraDaBase, sumiram, enderecosCompletados: enderecos.size, semEndereco: paradas.filter((p) => p.endereco.startsWith('Endereço não informado')).length, noutra: [...outras.entries()],
   };
 }

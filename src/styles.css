@@ -293,3 +293,9 @@ label.f { display: grid; gap: 6px; font-size: 13px; color: var(--tx2); }
 .rolagem { max-height: 340px; overflow-y: auto; }
 .card.ac .muted { color: inherit; opacity: 0.86; }
 .alerta + .grid { margin-top: 18px; }
+
+.vinculos { display: grid; gap: 22px; margin-top: 20px; }
+.vinculos h3 { font: italic 700 17px var(--f1); text-transform: uppercase; }
+.vinculos p { margin-top: 4px; }
+.vinculos .item > :first-child { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.vinculos .sel { width: 190px; max-width: 100%; }

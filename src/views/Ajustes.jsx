@@ -11,6 +11,7 @@ import { H2 } from '../components/Recolher.jsx';
 import { ABAS_EQUIPE } from '../equipe.js';
 import { hojeBR, mensagemErro } from '../ponto-lib.js';
 import { usePontoDono } from '../ponto.js';
+import BackupDrive from '../components/BackupDrive.jsx';
 import { chaveNome } from '../romaneio-lib.js';
 
 /* grava só ao sair do campo (evita regravar a cada tecla) */
@@ -414,6 +415,7 @@ export default function Ajustes({ ir }) {
         {temServidor ? (<>
           <p className="sub">Os dados ficam salvos na nuvem (Supabase da Casol). O arquivo abaixo é uma cópia extra, para guardar fora do sistema.</p>
           <div className="row"><button className="btn" onClick={backup}>Baixar cópia (JSON)</button></div>
+          {souDono() && <BackupDrive />}
         </>) : (<>
           <p className="sub">Hoje os dados ficam só neste navegador. Faça backup antes de limpar o navegador. Quando o Supabase for conectado, tudo passa a ficar na nuvem.</p>
           <div className="row">

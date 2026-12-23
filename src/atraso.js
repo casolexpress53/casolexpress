@@ -9,6 +9,8 @@
   Dias isentos (feriado, exceção) não descontam. O dia e a hora são sempre os de Brasília.
   Sem importar de lib.js (para não criar dependência circular).
 */
+import { paradasDe, romaneioPor } from './indice.js';
+
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 const centavos = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : 0);
 // valores do contrato com a J&T usados enquanto o campo nunca foi preenchido: meta 95%, R$ 0,20 por pacote
@@ -48,10 +50,9 @@ const corteDe = (dia, hora) => new Date(`${dia}T${hora}:00-03:00`);
 /* Desempenho de cada dia da rota no período [ini, fim] (pela data do romaneio = dia do carregamento). */
 export function desempenhoPorDia(S, m, ini, fim) {
   const rh = regraHora(S, m); if (!rh) return [];
-  const rom = new Map(S.romaneios.map((r) => [r.id, r]));
+  const rom = romaneioPor(S);
   const dias = new Map();
-  for (const p of S.paradas) {
-    if (p.motoristaId !== m.id) continue;
+  for (const p of paradasDe(S, m.id, ini, fim)) {
     const r = rom.get(p.romaneioId);
     if (!r || r.data < ini || r.data > fim) continue;
     const d = dias.get(r.data) || { data: r.data, carregados: 0, ate: 0, depois: 0 };

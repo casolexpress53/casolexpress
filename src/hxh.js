@@ -1,3 +1,4 @@
+import { romaneioPor } from './indice.js';
 import { norm } from './lib.js';
 
 /*
@@ -17,7 +18,7 @@ const somar = (s, n) => { const [y, m, d] = s.split('-').map(Number); return new
 export const prazoDaCidade = (S, cidade) => { const v = S.ajustes?.prazosCidade?.[norm(cidade || '')]; return Number.isInteger(v) && v >= 0 ? v : 0; };
 
 export function reporteHxH(S, ini, fim, hoje = hojeBRT()) {
-  const rom = new Map(S.romaneios.map((r) => [r.id, r]));
+  const rom = romaneioPor(S);
   const por = new Map();
   for (const p of S.paradas) {
     const r = rom.get(p.romaneioId);

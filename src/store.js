@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { temServidor } from './auth.js';
 import { definirFechamento, uid } from './lib.js';
-import { donaDoAcerto, escopo, principalId } from './parceiras.js';
+import { donaDoAcerto, escopo, escopos, principalId } from './parceiras.js';
 import * as sync from './sync.js';
 
 /*
@@ -104,13 +104,13 @@ const K_PARC = 'casol_parceira';
 let parceira = (() => { try { return localStorage.getItem(K_PARC) || ''; } catch { return ''; } })();
 const subsParc = new Set();
 export function definirParceira(id) { parceira = id || ''; try { localStorage.setItem(K_PARC, parceira); } catch { /* sem storage */ } subsParc.forEach((f) => f()); }
-/* Devolve { G: tudo, S: só a parceira escolhida, emp: id ou '' }. Com `obrigatoria`, "todas" vira a principal (telas de pagamento e SLA). */
-export function useParceira(obrigatoria = false) {
+/* Devolve { G: tudo, S: só a parceira escolhida (ou tudo), emp: id ou '', todas, Ss: as parceiras na tela, uma a uma, cada qual com a sua regra }. */
+export function useParceira() {
   const G = useStore();
   const esc = useSyncExternalStore((f) => { subsParc.add(f); return () => subsParc.delete(f); }, () => parceira);
   const valida = G.empresas.some((e) => e.id === esc) ? esc : '';
-  const emp = valida || (obrigatoria || G.empresas.length === 1 ? principalId(G) || G.empresas[0]?.id || '' : '');
-  return { G, emp, S: escopo(G, emp) };
+  const emp = valida || (G.empresas.length === 1 ? G.empresas[0].id : ''), S = escopo(G, emp), todas = !emp && G.empresas.length > 1;
+  return { G, emp, S, todas, Ss: todas ? escopos(G) : [S] };
 }
 
 /* nome da parceira na descrição do caixa (só quando há mais de uma) */
@@ -188,14 +188,21 @@ export const act = {
     setState((s) => ({ ...s, acertos: s.acertos.map((a) => (a.id === id ? { ...a, descontos: [...a.descontos, { id: uid(), desc, valor }] } : a)) }));
   },
   descontoDel: (acertoId, dId) => setState((s) => ({ ...s, acertos: s.acertos.map((a) => (a.id === acertoId ? { ...a, descontos: a.descontos.filter((d) => d.id !== dId) } : a)) })),
-  aprovar: (motoristaId, q, liquido, nome, hojeISO, snap, empresaId) => {
-    const id = act.acertoGarantir(motoristaId, q, empresaId);
-    const lancId = act.add('lancamentos', {
-      data: hojeISO, tipo: 'saida', categoria: 'Comissão de motorista', pago: true, venc: hojeISO, origem: 'comissao',
-      descricao: `Acerto ${nome}${sufixo(empresaId)} · ${q.ini.slice(8)}/${q.ini.slice(5, 7)} a ${q.fim.slice(8)}/${q.fim.slice(5, 7)}`, valor: liquido,
-    });
-    act.upd('acertos', id, { aprovadoEm: new Date().toISOString(), lancId, snap });   // snap: valores no momento do pagamento (não mudam se a regra mudar depois)
-  },
+  /* Aprova uma ou várias partes de uma vez: numa mudança só, para o acerto e a saída do caixa serem gravados juntos. */
+  aprovarPartes: (partes, hojeISO) => setState((s) => {
+    const acertos = [...s.acertos], lancamentos = [...s.lancamentos], em = new Date().toISOString();
+    for (const { motorista: m, emp, q, pacotes, bruto, descAtraso, totalDesc, liquido } of partes) {
+      const i = acertos.findIndex((a) => a.motoristaId === m.id && a.ini === q.ini && (donaDoAcerto(s, a) || '') === (emp || ''));
+      if (acertos[i]?.aprovadoEm || liquido <= 0) continue;                // já pago (ou nada a pagar): nunca lança de novo
+      const lancId = uid();
+      lancamentos.push({ id: lancId, data: hojeISO, tipo: 'saida', categoria: 'Comissão de motorista', pago: true, venc: hojeISO, origem: 'comissao',
+        descricao: `Acerto ${m.nome}${sufixo(emp)} · ${q.ini.slice(8)}/${q.ini.slice(5, 7)} a ${q.fim.slice(8)}/${q.fim.slice(5, 7)}`, valor: liquido });
+      const pago = { aprovadoEm: em, lancId, snap: { pacotes, bruto, descAtraso, totalDesc, liquido } };   // snap: valores no momento do pagamento (não mudam se a regra mudar depois)
+      if (i >= 0) acertos[i] = { ...acertos[i], ...pago };
+      else acertos.push({ id: uid(), empresaId: emp, motoristaId: m.id, ini: q.ini, fim: q.fim, descontos: [], ...pago });
+    }
+    return { ...s, acertos, lancamentos };
+  }),
   /* Dias sem desconto por atraso (feriado, exceção). Ficam junto da regra de atraso, em Ajustes. */
   isentarDia: (data, motoristaId, motivo) => {
     const r = getState().ajustes.reducaoAtraso || {};

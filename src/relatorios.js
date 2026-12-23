@@ -1,3 +1,4 @@
+import { paradasDe, romaneioPor } from './indice.js';
 import { acertoQuinzena, brl, num, valorMotorista } from './lib.js';
 import { escopos, nomeParceira, varias } from './parceiras.js';
 
@@ -5,7 +6,7 @@ import { escopos, nomeParceira, varias } from './parceiras.js';
 export function avisosPeriodo(S, ini, fim, { acertos = null } = {}) {
   if (varias(S)) return escopos(S).filter((e) => e.romaneios.some((r) => r.data >= ini && r.data <= fim)).flatMap((e) => avisosPeriodo(e, ini, fim).map((t) => `${nomeParceira(S, e.escopo)}: ${t}`));
   const av = [];
-  const rom = new Map(S.romaneios.map((r) => [r.id, r]));
+  const rom = romaneioPor(S);
   let semMot = 0, semMotEnt = 0;
   const comMov = new Set();
   for (const p of S.paradas) {
@@ -33,14 +34,14 @@ export function avisosPeriodo(S, ini, fim, { acertos = null } = {}) {
 /* TODOS os motoristas (inclusive sem movimento) com os valores do período. */
 export function acertosDe(S, q) { return S.motoristas.map((m) => acertoQuinzena(S, m, q)); }
 
-export const situacaoAcerto = (a) => (a.aprovado ? 'Pago' : a.bruto > 0 || a.reg ? 'A pagar' : 'Sem movimento');
+export const situacaoAcerto = (a) => (a.aprovado ? 'Pago' : a.partes?.some((p) => p.aprovado) ? 'Parte paga' : a.bruto > 0 || a.reg ? 'A pagar' : a.pacotes > 0 ? 'Sem valor por pacote' : 'Sem movimento');
 export const textoAvisos = (av) => (av.length ? `ATENÇÃO:\n${av.map((x) => `• ${x}`).join('\n')}` : '');
 export { brl };
 
 /* Pacotes carregados por motorista no período (para saber quem teve movimento, mesmo com valor R$ 0,00). */
 export function carregadosPor(S, ini, fim) {
-  const rom = new Map(S.romaneios.map((r) => [r.id, r])), por = new Map();
-  for (const p of S.paradas) { const r = rom.get(p.romaneioId); if (!r || r.data < ini || r.data > fim || !p.motoristaId) continue; por.set(p.motoristaId, (por.get(p.motoristaId) || 0) + p.pacotes.length); }
+  const rom = romaneioPor(S), por = new Map();
+  for (const p of paradasDe(S, '', ini, fim)) { const r = rom.get(p.romaneioId); if (!r || r.data < ini || r.data > fim || !p.motoristaId) continue; por.set(p.motoristaId, (por.get(p.motoristaId) || 0) + p.pacotes.length); }
   return por;
 }
 
@@ -55,3 +56,19 @@ export function grupoAcerto(a, carregados) {
   return carregados > 0 || a.reg ? 2 : 4;
 }
 export const ordenarAcertos = (lista, carregados) => [...lista].sort((x, y) => grupoAcerto(x, carregados.get(x.motorista.id) || 0) - grupoAcerto(y, carregados.get(y.motorista.id) || 0) || (y.liquido + (y.descAtraso || 0)) - (x.liquido + (x.descAtraso || 0)) || x.motorista.nome.localeCompare(y.motorista.nome));
+
+/* Acertos de uma ou mais parceiras: uma parte por motorista em cada parceira (é a parte que se aprova e vai para o caixa). */
+export const partesDe = (Ss, q) => Ss.flatMap((E) => { const c = carregadosPor(E, q.ini, q.fim); return acertosDe(E, q).map((a) => ({ ...a, E, emp: E.escopo || '', parceira: E.empresas[0]?.nome || '', q, carregados: c.get(a.motorista.id) || 0 })); });
+export const temMovimento = (p) => p.bruto > 0 || !!p.reg || p.carregados > 0;      // quem teve pacotes aparece sempre, mesmo com valor R$ 0,00
+/* Junta as partes por motorista, para ver a operação toda. Aprovado só quando não falta nenhuma parte. */
+export function juntarPartes(partes) {
+  const por = new Map();
+  for (const p of partes) { const l = por.get(p.motorista.id); if (l) l.push(p); else por.set(p.motorista.id, [p]); }
+  return [...por.values()].map((ps) => {
+    if (ps.length === 1) return { ...ps[0], partes: ps };
+    const t = (k) => ps.reduce((x, p) => x + (p[k] || 0), 0);
+    return { motorista: ps[0].motorista, pacotes: t('pacotes'), bruto: t('bruto'), descAtraso: t('descAtraso'), totalDesc: t('totalDesc'), liquido: t('liquido'), carregados: t('carregados'), pacotesDepois: t('pacotesDepois'), parcial: ps.some((p) => p.parcial), reg: ps.find((p) => p.reg)?.reg, aprovado: ps.some((p) => p.aprovado) && ps.every((p) => p.aprovado || p.liquido <= 0), partes: ps };
+  });
+}
+export const grupoJunto = (a) => Math.min(...a.partes.map((p) => grupoAcerto(p, p.carregados)));
+export const ordenarJuntos = (l) => [...l].sort((x, y) => grupoJunto(x) - grupoJunto(y) || (y.liquido + (y.descAtraso || 0)) - (x.liquido + (x.descAtraso || 0)) || x.motorista.nome.localeCompare(y.motorista.nome));

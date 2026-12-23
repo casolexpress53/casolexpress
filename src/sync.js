@@ -200,15 +200,31 @@ if (typeof window !== 'undefined') {
 }
 
 /* ---------- leitura ---------- */
+/* Faixas de `seq` em paralelo (o número não muda quando a linha é editada): bem mais rápido do que página atrás de página,
+   e excluir uma linha no meio da carga não faz outra ser pulada. A última faixa fica aberta para o que entrar durante a leitura. */
+const FAIXA = 4000, JUNTAS = 6;
 async function baixarTudo(c, col) {
-  const todas = [];
-  for (let de = 0; ; de += PAGINA) {
-    const { data, error } = await c.from(col).select('*').order('seq').range(de, de + PAGINA - 1);
-    if (error) throw new Error(error.message);
-    todas.push(...data);
-    if (data.length < PAGINA) break;
-  }
-  return todas;
+  const ler = async (de, ate) => {
+    const linhas = [];
+    for (let ini = de; ;) {
+      let q = c.from(col).select('*').gte('seq', ini);
+      if (ate != null) q = q.lt('seq', ate);
+      const { data, error } = await q.order('seq').limit(PAGINA);
+      if (error) throw new Error(error.message);
+      linhas.push(...data);
+      if (data.length < PAGINA) return linhas;
+      ini = data[data.length - 1].seq + 1;
+    }
+  };
+  if (col !== 'paradas') return ler(0, null);
+  const ponta = async (ascending) => { const { data, error } = await c.from(col).select('seq').order('seq', { ascending }).limit(1); if (error) throw new Error(error.message); return data[0]?.seq; };
+  const [min, max] = await Promise.all([ponta(true), ponta(false)]);
+  if (min == null) return ler(0, null);
+  const faixas = []; for (let de = min; de <= max; de += FAIXA) faixas.push([de, de + FAIXA]);
+  faixas[faixas.length - 1][1] = null;
+  const partes = []; let prox = 0;
+  await Promise.all(Array.from({ length: Math.min(JUNTAS, faixas.length) }, async () => { while (prox < faixas.length) { const i = prox++; partes[i] = await ler(...faixas[i]); } }));
+  return partes.flat();
 }
 
 /* ---------- atualização barata: pergunta um resumo minúsculo e só baixa o que mudou ---------- */

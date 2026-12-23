@@ -1,3 +1,4 @@
+import { paradasDe, romaneioPor } from './indice.js';
 import { descontoAtraso } from './atraso.js';
 import { escopos } from './parceiras.js';
 /* ---------- formatação e datas ---------- */
@@ -112,10 +113,10 @@ export const valorMotorista = (S, m) => (m.valor > 0 ? m.valor : S.ajustes.valor
 
 /* Percorre as paradas de um período, já aplicando filtros. */
 export function metricas(S, { ini, fim, empresaId = '', motoristaId = '' }) {
-  const rom = new Map(S.romaneios.map((r) => [r.id, r]));
+  const rom = romaneioPor(S);
   const emp = new Map(S.empresas.map((e) => [e.id, e]));
   const o = { entregues: 0, ocorrencias: 0, pendentes: 0, noPrazo: 0, foraPrazo: 0, receita: 0, semTarifa: false, porMotorista: {}, porCidade: {}, porDia: {} };
-  for (const p of S.paradas) {
+  for (const p of paradasDe(S, motoristaId, ini, fim)) {
     const r = rom.get(p.romaneioId);
     if (!r || r.data < ini || r.data > fim) continue;
     if (empresaId && r.empresaId !== empresaId) continue;
