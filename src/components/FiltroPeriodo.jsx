@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { dataBR, hoje, janelaMes, mesAnteriorYM, MESES, PERIODOS, periodo } from '../lib.js';
-import { useStore } from '../store.js';
+import { buscarHistorico, TUDO, useHistorico, useStore } from '../store.js';
 import { Chips } from '../ui.jsx';
 
 /* Filtro de período reutilizável: atalhos (hoje, 7 dias, quinzena, mês…) ou datas livres.
@@ -19,6 +19,7 @@ export function useFiltroPeriodo(padrao = 'tudo', { tudo = true } = {}) {
   const dentro = (d) => { const x = (d || '').slice(0, 10); return (!ini || x >= ini) && (!fim || x <= fim); };
   const rotulo = !ini && !fim ? 'todo o período' : `${ini ? dataBR(ini) : 'o início'} a ${fim ? dataBR(fim) : dataBR(hoje())}`;
   const P = chave === 'mespick' ? { ...janelaMes(mes, parte), ant: janelaMes(mesAnteriorYM(mes), parte) } : periodo(chave === 'tudo' ? 'mes' : chave, hoje(), de, ate);   // sempre com início e fim (para painel, SLA e comissão)
+  useHistorico(tudo ? ini : P.ant.ini < P.ini ? P.ant.ini : P.ini);     // período arquivado: busca antes de mostrar
   return { chave, setChave, de, setDe, ate, setAte, mes, setMes, parte, setParte, ini, fim, ativo: !!(ini || fim), dentro, rotulo, P, semTudo: !tudo };
 }
 
@@ -47,6 +48,7 @@ export default function FiltroPeriodo({ f, onMudar }) {
           <Chips opcoes={[['mes', 'Mês inteiro'], ['q1', '1ª quinzena'], ['q2', '2ª quinzena']]} valor={f.parte} onChange={(v) => { f.setParte(v); onMudar?.(); }} />
         </div>
       )}
+      {S.arquivadoAte && !f.semTudo && !f.ini && <p className="small muted">O que é até {dataBR(S.arquivadoAte)} está arquivado (continua salvo). <button className="btn sm" onClick={() => buscarHistorico(TUDO)}>Mostrar tudo</button></p>}
       {(f.ativo || f.semTudo) && <p className="small muted">Período: {f.semTudo ? `${dataBR(f.P.ini)} a ${dataBR(f.P.fim)}` : f.rotulo}{f.chave === 'datas' && !f.ate ? ` (até hoje, ${dataBR(ate)})` : ''}</p>}
     </div>
   );

@@ -1,6 +1,7 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { temServidor } from './auth.js';
 import { definirFechamento, uid } from './lib.js';
+import { avaliarArquivo } from './arquivo.js';
 import { donaDoAcerto, escopo, escopos, principalId } from './parceiras.js';
 import * as sync from './sync.js';
 
@@ -60,6 +61,7 @@ export async function iniciarServidor(papel) {
   const dados = await carga(papel);
   if (minha !== geracao) return { motoristaId: null, descartada: true };
   substituir(dados);
+  if (papel === 'dono') setTimeout(() => { if (minha === geracao && modo === 'dono') try { marcarArquivo(); } catch (e) { console.warn('Arquivo não avaliado', e); } }, 1500);
   if (papel === 'dono' || papel === 'operador') { sync.ligar(); sync.definirAoConflito(async () => { const r = await sync.carregarTudo(true); substituir(r.dados); }); }
   if (papel === 'dono' || papel === 'operador' || papel === 'motorista') {
     const atualizar = async () => {
@@ -97,6 +99,36 @@ export function encerrarServidor(manter = false) {
   if (!manter) { modo = null; sync.desligar(); state = vazio(); subs.forEach((f) => f()); }
 }
 const emServidor = () => temServidor;
+
+/* ----- histórico arquivado: busca o período antigo quando uma tela precisa dele (ver arquivo.js) ----- */
+export const TUDO = '2000-01-01';
+let busca = { buscando: false, erro: false, desde: '' }, emBusca = null;
+const subsBusca = new Set(), mudarBusca = (b) => { busca = b; subsBusca.forEach((f) => f()); };
+export const useBusca = () => useSyncExternalStore((f) => { subsBusca.add(f); return () => subsBusca.delete(f); }, () => busca);
+const falta = (desde) => temServidor && !!state.arquivadoAte && !!desde && desde >= TUDO && desde <= state.arquivadoAte;
+export async function buscarHistorico(desde) {
+  while (emBusca) await emBusca;
+  if (!falta(desde)) return true;
+  mudarBusca({ buscando: true, erro: false, desde });
+  emBusca = (async () => {
+    try {
+      const r = await sync.abrirHistorico(desde, (de) => state.romaneios.some((x) => x.data <= de));
+      if (r) { const tem = new Set(state.paradas.map((p) => p.id)); state = { ...state, paradas: [...r.novas.filter((p) => !tem.has(p.id)), ...state.paradas], arquivadoAte: r.corte }; subs.forEach((f) => f()); }
+      mudarBusca({ buscando: false, erro: false, desde: '' }); return true;
+    } catch { mudarBusca({ buscando: false, erro: true, desde }); return false; }
+  })();
+  try { return await emBusca; } finally { emBusca = null; }
+}
+/* A tela diz desde que dia precisa dos dados; se estiver arquivado, busca. */
+export function useHistorico(desde) {
+  const S = useStore(), f = falta(desde);
+  useEffect(() => { if (f) buscarHistorico(desde); }, [f, desde, S.arquivadoAte]);
+}
+/* Só o dono, ao abrir: marca o que já pode ser arquivado (vale da próxima abertura em diante; nada sai da tela agora). */
+function marcarArquivo() {
+  const antes = state.ajustes.arquivo?.ate || '', { ate } = avaliarArquivo(state), em = sync.marcaArquivo();
+  if (em && (ate !== antes || (ate && state.arquivadoAte < ate))) act.ajustes({ arquivo: ate ? { ate, em } : null });
+}
 export const useStore = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => state);
 
 /* ----- parceira escolhida no topo ('' = todas). Vale para todas as telas e fica lembrada neste navegador. ----- */

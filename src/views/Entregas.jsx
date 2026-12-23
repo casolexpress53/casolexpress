@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { dataBR, diaLocal, horaLocal, STATUS } from '../lib.js';
-import { act, useParceira } from '../store.js';
+import { act, useParceira, useHistorico } from '../store.js';
 import { Chips, Modal, Vazio } from '../ui.jsx';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
 import { H2 } from '../components/Recolher.jsx';
@@ -26,6 +26,7 @@ export default function Entregas() {
   const romsOrd = useMemo(() => [...S.romaneios].sort((a, b) => b.data.localeCompare(a.data)), [S.romaneios]);
   const nomeM = (id) => S.motoristas.find((m) => m.id === id)?.nome || 'Sem motorista';
   const parada = sel && S.paradas.find((p) => p.id === sel);
+  useHistorico(dataRom.get(parada ? parada.romaneioId : rom) || '');     // baixa ou romaneio antigo: precisa do período inteiro
   const romDe = (p) => S.romaneios.find((r) => r.id === p.romaneioId);
 
   if (!S.paradas.length) return <div className="card"><Vazio titulo="Sem entregas" texto="As paradas aparecem aqui depois que você importar um romaneio." /></div>;

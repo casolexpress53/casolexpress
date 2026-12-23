@@ -3,7 +3,7 @@ import { horaBR, hojeBRT, reporteHxH } from '../hxh.js';
 import { brl, dataBR, num, PERIODOS, periodo } from '../lib.js';
 import { descontoAtraso, regraAtraso, resumoMeta } from '../atraso.js';
 import { avaliarSla, METRICAS_SLA, STATUS_SLA, temAlgumaMeta } from '../sla.js';
-import { act, souDono, useParceira } from '../store.js';
+import { act, souDono, useHistorico, useParceira } from '../store.js';
 import { Chips, Icon, Vazio } from '../ui.jsx';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
 import AtrasoDias from '../components/AtrasoDias.jsx';
@@ -75,6 +75,7 @@ function Reporte({ ir }) {
   const [de, setDe] = useState('');
   const [ate, setAte] = useState('');
   const P = modo === 'dia' ? { ini: dia || ultimo, fim: dia || ultimo } : modo === 'datas' ? { ini: de || ultimo, fim: ate || hoje } : periodo(modo);
+  useHistorico(P.ini);
   const { linhas, tot } = useMemo(() => reporteHxH(S, P.ini, P.fim, hoje), [S, P.ini, P.fim, hoje]);
   const pont = useMemo(() => { const o = {}; let ab = 0, desc = 0, fech = 0; for (const E of Ss) { const ms = new Map(E.motoristas.map((x) => [x.id, x])); for (const l of linhas) { const m = ms.get(l.motoristaId); if (!m) continue; const q = resumoMeta(E, m, P.ini, P.fim), t = (o[l.motoristaId] ||= { regra: null, abaixo: 0, fechados: 0, desconto: 0 }); t.regra ||= q.regra; for (const k of ['abaixo', 'fechados', 'desconto']) t[k] += q[k]; ab += q.abaixo; fech += q.fechados; desc += q.desconto; } } return { por: o, ab, fech, desc }; }, [S, linhas, P.ini, P.fim]); // eslint-disable-line react-hooks/exhaustive-deps
   const regraG = S.ajustes.reducaoAtraso?.ativo ? S.ajustes.reducaoAtraso : null;

@@ -3,7 +3,7 @@ import { temServidor } from '../auth.js';
 import AcessoBox from '../components/AcessoBox.jsx';
 import { exemploMeta, PADRAO_VALOR, regraAtraso } from '../atraso.js';
 import { acertoQuinzena, addDias, brl, dataBR, fechamentoAtual, norm, quinzena, quinzenaAnterior, hoje } from '../lib.js';
-import { act, getState, definirParceira, recarregar, souDono, useStore } from '../store.js';
+import { act, getState, buscarHistorico, definirParceira, recarregar, souDono, TUDO, useStore } from '../store.js';
 import { escopos, nomeParceira, principalId, usaDesconto, valorNaParceira } from '../parceiras.js';
 import { METRICAS_SLA, MODOS_SLA, regrasEfetivas } from '../sla.js';
 import { Icon, Modal, Money } from '../ui.jsx';
@@ -11,6 +11,7 @@ import { H2 } from '../components/Recolher.jsx';
 import { ABAS_EQUIPE } from '../equipe.js';
 import { hojeBR, mensagemErro } from '../ponto-lib.js';
 import { usePontoDono } from '../ponto.js';
+import { SituacaoHistorico } from '../components/Historico.jsx';
 import BackupDrive from '../components/BackupDrive.jsx';
 import { chaveNome } from '../romaneio-lib.js';
 
@@ -237,7 +238,8 @@ export default function Ajustes({ ir }) {
   const [deslM, setDeslM] = useState(null);
   const [carregando, setCarregando] = useState(false);
 
-  const backup = () => {
+  const backup = async () => {
+    if (!(await buscarHistorico(TUDO))) return;     // a cópia leva também o que está arquivado
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(getState(), null, 2)], { type: 'application/json' }));
     a.download = `casol-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); URL.revokeObjectURL(a.href);
@@ -415,6 +417,7 @@ export default function Ajustes({ ir }) {
         {temServidor ? (<>
           <p className="sub">Os dados ficam salvos na nuvem (Supabase da Casol). O arquivo abaixo é uma cópia extra, para guardar fora do sistema.</p>
           <div className="row"><button className="btn" onClick={backup}>Baixar cópia (JSON)</button></div>
+          <SituacaoHistorico S={S} />
           {souDono() && <BackupDrive />}
         </>) : (<>
           <p className="sub">Hoje os dados ficam só neste navegador. Faça backup antes de limpar o navegador. Quando o Supabase for conectado, tudo passa a ficar na nuvem.</p>

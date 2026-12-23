@@ -7,6 +7,7 @@ import { logoRedonda, useTema } from './theme.js';
 import { ids_ABAS } from './equipe.js';
 import { Icon } from './ui.jsx';
 import ErroTela from './components/ErroTela.jsx';
+import { BuscandoHistorico } from './components/Historico.jsx';
 
 const Painel = lazy(() => import('./views/Painel.jsx'));
 const Romaneio = lazy(() => import('./views/Romaneio.jsx'));
@@ -165,7 +166,7 @@ export default function App() {
   const [abaAtual, titulo, sub, , Tela] = nav.find((n) => n[0] === aba) || nav[0];
   return (
     <>
-      {Aviso}
+      {Aviso}<BuscandoHistorico />
       <nav className={`rail${menu ? ' aberto' : ''}`} aria-label="Menu principal">
         <img className="logo" src={logoRedonda(tema)} alt="Casol Express" />
         <button onClick={alternarMenu} title={menu ? 'Fechar o menu' : 'Abrir o menu com os nomes'} aria-label={menu ? 'Fechar o menu' : 'Abrir o menu com os nomes'} aria-expanded={menu}>

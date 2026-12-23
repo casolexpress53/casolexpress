@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { dataBR, hoje, num } from '../lib.js';
-import { analisar, chaveNome, familia, TITULO_FORMATO } from '../romaneio-lib.js';
+import { rpc } from '../sync.js';
+import { analisar, chaveNome, familia, mapear, TITULO_FORMATO } from '../romaneio-lib.js';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
 import { linhasExemplo } from '../seed.js';
-import { act, getState, useParceira } from '../store.js';
+import { act, buscarHistorico, getState, useParceira } from '../store.js';
 import { Icon, Vazio } from '../ui.jsx';
 import { H2 } from '../components/Recolher.jsx';
 
@@ -72,10 +73,16 @@ export default function Romaneio() {
     try {
       const linhas = await lerArquivo(file);
       if (!linhas.length) return setErro('A planilha está vazia.');
-      const r = analisar(linhas, G, emp, data);
+      // pacote que já está num período arquivado? traz o período antes de conferir, senão ele entraria (e seria pago) duas vezes
+      const ate = getState().arquivadoAte, col = ate && mapear(linhas).codigo;
+      if (col) {
+        const dia = await rpc('pacotes_arquivados', { p_codigos: [...new Set(linhas.map((l) => String(l[col] ?? '').trim()).filter(Boolean))], p_ate: ate });
+        if (dia && !(await buscarHistorico(dia))) return setErro('Não consegui conferir estes pacotes com o histórico. Confira a internet e tente de novo.');
+      }
+      const r = analisar(linhas, getState(), emp, data);
       if (r.erro) return setErro(r.erro);
       setBrutas(linhas); setPrev({ ...r, arquivo: file.name, escolhas: {} });
-    } catch { setErro('Não consegui ler esse arquivo. Use .xlsx, .xls ou .csv.'); }
+    } catch (e) { setErro(/pacotes_arquivados|fetch|network/i.test(e?.message || '') ? 'Não consegui conferir com o histórico agora. Confira a internet e tente de novo.' : 'Não consegui ler esse arquivo. Use .xlsx, .xls ou .csv.'); }
   }
   const exemplo = () => { setErro(''); const l = linhasExemplo(36, Math.floor(Math.random() * 900) + 100); setBrutas(l); setPrev({ ...analisar(l, G, emp, data), arquivo: 'exemplo-fictício.xlsx', escolhas: {} }); };
   const escolher = (chave, v) => { const esc = { ...prev.escolhas, [chave]: v }; setPrev({ ...analisar(brutas, G, emp, data, esc), arquivo: prev.arquivo, escolhas: esc }); };
@@ -203,6 +210,7 @@ export default function Romaneio() {
         {!romaneios.length ? <Vazio titulo="Nenhum romaneio" texto={per.ativo ? "Nenhum romaneio neste período. Troque o filtro acima." : "Importe a primeira lista para começar."} /> : (
           <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Data</th><th>Empresa</th><th className="r">Paradas</th><th className="r">Pacotes</th><th>Situação</th><th /></tr></thead><tbody>
             {romaneios.slice(0, 60).map((r) => {
+              if (S.arquivadoAte && r.data <= S.arquivadoAte) return (<tr key={r.id}><td>{dataBR(r.data)}</td><td>{G.empresas.find((e) => e.id === r.empresaId)?.nome || '—'}</td><td className="r muted">—</td><td className="r muted">—</td><td><span className="tag">Arquivado</span></td><td className="r"><button className="btn sm" onClick={() => buscarHistorico(r.data)}>Abrir</button></td></tr>);
               const ps = S.paradas.filter((p) => p.romaneioId === r.id);
               return (<tr key={r.id}><td>{dataBR(r.data)}</td><td>{G.empresas.find((e) => e.id === r.empresaId)?.nome || '—'}</td><td className="r">{ps.length}</td><td className="r">{ps.reduce((t, p) => t + p.pacotes.length, 0)}</td>
                 <td><button className="chip" onClick={() => act.upd('romaneios', r.id, { finalizado: !r.finalizado })}>{r.finalizado ? 'Finalizado' : 'Em andamento'}</button></td>

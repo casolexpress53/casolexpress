@@ -299,3 +299,5 @@ label.f { display: grid; gap: 6px; font-size: 13px; color: var(--tx2); }
 .vinculos p { margin-top: 4px; }
 .vinculos .item > :first-child { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .vinculos .sel { width: 190px; max-width: 100%; }
+
+.busca { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 20px; background: color-mix(in srgb, var(--bg) 78%, transparent); }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { addDias, janelaMes, mesAnteriorYM, MESES, brl, centavos, dataBR, hoje, metricas, num, quinzena, quinzenaAnterior, quinzenaSeguinte } from '../lib.js';
 import { gerarPdf } from '../pdf.js';
-import { act, souDono, useParceira } from '../store.js';
+import { act, souDono, useHistorico, useParceira } from '../store.js';
 import { Chips, Icon, Money, Vazio } from '../ui.jsx';
 import AtrasoDias from '../components/AtrasoDias.jsx';
 import { COLUNAS_DESCONTO, linhasDescontosDe } from '../relatorio-meta.js';
@@ -65,6 +65,7 @@ export default function Comissao() {
   const h = hoje();
   const q = useMemo(() => (modo === 'm' ? { ...janelaMes(mesSel), livre: true } : livre ? { ini: de || qNav.ini, fim: ate || h, livre: true } : qNav), [modo, mesSel, livre, de, ate, qNav, h]);   // período livre: só consulta (não aprova)
 
+  useHistorico(quinzena(q.ini.slice(0, 8) + '01').ini);      // o mês inteiro: o PDF do mês usa as duas quinzenas
   const partes = useMemo(() => partesDe(Ss, q), [S, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const todos = useMemo(() => ordenarJuntos(juntarPartes(partes)), [partes]);
   const mov = partes.filter(temMovimento), acertos = todos.filter((a) => a.partes.some(temMovimento));

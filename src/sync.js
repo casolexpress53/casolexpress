@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { sb } from './auth.js';
+import { ajustarCorte, cortePara } from './arquivo.js';
+import { definirFechamento } from './lib.js';
 
 /*
   Sincronização do app com o Supabase (modo servidor).
@@ -189,7 +191,7 @@ export function ligar() {
   ligado = true; pend = vazioPend(); tentativas = 0;
   mudou({ estado: 'salvo', pendentes: 0, erro: '' });
 }
-export function desligar() { ligado = false; clearTimeout(retry); pend = vazioPend(); versoes = Object.fromEntries(ORDEM.map((c) => [c, new Map()])); versaoAj = 0; avisar(null); mudou({ estado: 'salvo', pendentes: 0, erro: '' }); }
+export function desligar() { ligado = false; corte = ''; aberto = null; base = [0, 0]; clearTimeout(retry); pend = vazioPend(); versoes = Object.fromEntries(ORDEM.map((c) => [c, new Map()])); versaoAj = 0; avisar(null); mudou({ estado: 'salvo', pendentes: 0, erro: '' }); }
 export const temPendencia = () => contar(pend) > 0 || !!rodando;
 export function falhou(msg) { mudou({ estado: 'erro', erro: msg }); }
 export function reaberto() { if (st.estado === 'erro' && contar(pend)) descarregar(); }
@@ -203,11 +205,13 @@ if (typeof window !== 'undefined') {
 /* Faixas de `seq` em paralelo (o número não muda quando a linha é editada): bem mais rápido do que página atrás de página,
    e excluir uma linha no meio da carga não faz outra ser pulada. A última faixa fica aberta para o que entrar durante a leitura. */
 const FAIXA = 4000, JUNTAS = 6;
-async function baixarTudo(c, col) {
+const doPeriodo = (q, f) => { if (f?.depois) q = q.gt('romaneios.data', f.depois); if (f?.ate) q = q.lte('romaneios.data', f.ate); if (f?.status) q = q.eq('status', f.status); return q; };
+const campos = (f, x) => (f ? `${x},romaneios!inner(data)` : x);
+async function baixarTudo(c, col, f = null) {
   const ler = async (de, ate) => {
     const linhas = [];
     for (let ini = de; ;) {
-      let q = c.from(col).select('*').gte('seq', ini);
+      let q = doPeriodo(c.from(col).select(campos(f, '*')).gte('seq', ini), f);
       if (ate != null) q = q.lt('seq', ate);
       const { data, error } = await q.order('seq').limit(PAGINA);
       if (error) throw new Error(error.message);
@@ -216,8 +220,8 @@ async function baixarTudo(c, col) {
       ini = data[data.length - 1].seq + 1;
     }
   };
-  if (col !== 'paradas') return ler(0, null);
-  const ponta = async (ascending) => { const { data, error } = await c.from(col).select('seq').order('seq', { ascending }).limit(1); if (error) throw new Error(error.message); return data[0]?.seq; };
+  if (col !== 'paradas' || f?.status) return ler(0, null);
+  const ponta = async (ascending) => { const { data, error } = await doPeriodo(c.from(col).select(campos(f, 'seq')), f).order('seq', { ascending }).limit(1); if (error) throw new Error(error.message); return data[0]?.seq; };
   const [min, max] = await Promise.all([ponta(true), ponta(false)]);
   if (min == null) return ler(0, null);
   const faixas = []; for (let de = min; de <= max; de += FAIXA) faixas.push([de, de + FAIXA]);
@@ -225,6 +229,35 @@ async function baixarTudo(c, col) {
   const partes = []; let prox = 0;
   await Promise.all(Array.from({ length: Math.min(JUNTAS, faixas.length) }, async () => { while (prox < faixas.length) { const i = prox++; partes[i] = await ler(...faixas[i]); } }));
   return partes.flat();
+}
+
+/* ---------- histórico arquivado (ver arquivo.js) ----------
+   corte: o que é até este dia não foi carregado ('' = está tudo na tela), menos o que ainda está pendente de entrega, que sempre vem.
+   aberto: até onde alguém pediu para abrir nesta sessão. base: quantas linhas (e soma das versões) ficaram de fora, para conferir com o resumo. */
+let corte = '', aberto = null, base = [0, 0];
+export const marcaArquivo = () => (tParadas ? new Date(new Date(tParadas).getTime() - 300000).toISOString() : '');
+const foraDaTela = (res, mapa) => { let soma = 0; for (const v of mapa.values()) soma += v; return res ? [res.paradas[0] - mapa.size, res.paradas[1] - soma] : [0, 0]; };
+async function definirCorte(c, arquivo) {
+  let k = ajustarCorte(arquivo?.ate && arquivo.em ? arquivo.ate : '');
+  if (k && aberto != null && aberto < k) k = aberto;
+  if (!k) return '';
+  // algo mudou num período arquivado (ex.: entrega atrasada)? ele volta para a tela
+  const { data, error } = await c.from('paradas').select('id,romaneios!inner(data)').gt('atualizado_em', arquivo.em).lte('romaneios.data', k).limit(PAGINA);
+  if (error) throw new Error(error.message);
+  if (data.length >= PAGINA) return '';
+  return data.length ? cortePara(data.reduce((m, r) => (r.romaneios.data < m ? r.romaneios.data : m), k)) : k;
+}
+/* Traz um período arquivado. Devolve as linhas novas (quem chama junta ao estado) ou null se já estava na tela. */
+export async function abrirHistorico(desde, temAntes) {
+  if (!corte || desde > corte) return null;
+  const c = await sb(), de = cortePara(desde), antes = corte;
+  const rows = await baixarTudo(c, 'paradas', { ...(de ? { depois: de } : {}), ate: antes });
+  if (corte !== antes) return abrirHistorico(desde, temAntes);       // uma recarga aconteceu no meio: confere de novo
+  const novas = rows.filter((r) => !versoes.paradas.has(r.id));      // as pendentes já estavam na tela (e podem ter edição sua)
+  for (const r of novas) { versoes.paradas.set(r.id, r.versao); base = [base[0] - 1, base[1] - r.versao]; }
+  aberto = corte = temAntes(de) ? de : '';
+  epoca += 1;                                                         // atualização em andamento usa a lista antiga: descarta
+  return { novas: novas.map((r) => daLinha('paradas', r)), corte };
 }
 
 /* ---------- atualização barata: pergunta um resumo minúsculo e só baixa o que mudou ---------- */
@@ -261,7 +294,11 @@ export async function atualizarDono(est) {
       const parte = await baixarDesde(c, desde);
       const mapa = new Map(versoes.paradas); for (const r of parte) mapa.set(r.id, r.versao);
       let soma = 0; for (const v of mapa.values()) soma += v;
-      if (mapa.size === res.paradas[0] && soma === res.paradas[1]) {
+      if (corte) {   // mexeram em algo arquivado: recarrega, e o período volta para a tela
+        const dia = new Map((novos.romaneios || est.romaneios).map((r) => [r.id, r.data]));
+        if (parte.some((r) => r.status !== 'pendente' && dia.get(r.romaneio_id) <= corte)) return { usarCompleto: true };
+      }
+      if (mapa.size + base[0] === res.paradas[0] && soma + base[1] === res.paradas[1]) {
         externo = externo || parte.some((r) => versoes.paradas.get(r.id) !== r.versao);
         const porId = new Map(parte.map((r) => [r.id, r])), tem = new Set();
         const lista = est.paradas.map((p) => { tem.add(p.id); return porId.has(p.id) ? daLinha('paradas', porId.get(p.id)) : p; });
@@ -270,6 +307,7 @@ export async function atualizarDono(est) {
         continue;
       }
     }
+    if (col === 'paradas' && corte) return { usarCompleto: true };
     const rows = await baixarTudo(c, col);                              // tabela pequena, ou paradas fora do esperado: baixa tudo
     vers[col] = new Map(rows.map((r) => [r.id, r.versao]));
     if (vers[col].size !== versoes[col].size || rows.some((r) => versoes[col].get(r.id) !== r.versao)) externo = true;
@@ -289,6 +327,7 @@ export async function atualizarDono(est) {
   const dados = {};
   for (const col of ORDEM) dados[col] = novos[col] || est[col];
   dados.ajustes = aj ? ajustesDaLinha(aj) : est.ajustes;
+  dados.arquivadoAte = corte;
   return { dados, externo };
 }
 
@@ -312,11 +351,15 @@ export async function carregarTudo(inicial = true) {
   const epoca0 = epoca;
   const c = await sb();
   let res0 = null; try { const r0 = await c.rpc('resumo_dados'); if (!r0.error) res0 = r0.data; } catch { /* sem resumo: segue sem atualização incremental */ }
-  const [cols, aj] = await Promise.all([
-    Promise.all(ORDEM.map(async (col) => [col, await baixarTudo(c, col)])),
-    c.from('ajustes').select('*').eq('id', 1).maybeSingle(),
-  ]);
+  const aj = await c.from('ajustes').select('*').eq('id', 1).maybeSingle();
   if (aj.error) throw new Error(aj.error.message);
+  definirFechamento(aj.data?.extra?.fechamento);
+  const k = res0 ? await definirCorte(c, aj.data?.extra?.arquivo) : '';     // sem o resumo não dá para conferir o que ficou de fora: carrega tudo
+  const cols = await Promise.all(ORDEM.map(async (col) => {
+    if (col !== 'paradas' || !k) return [col, await baixarTudo(c, col)];
+    const [recentes, antigas] = await Promise.all([baixarTudo(c, col, { depois: k }), baixarTudo(c, col, { ate: k, status: 'pendente' })]);
+    return [col, [...antigas, ...recentes]];
+  }));
   if (!inicial && (epoca !== epoca0 || temPendencia())) return { descartada: true };
   const novas = {}; let externo = false;
   const dados = {};
@@ -329,6 +372,7 @@ export async function carregarTudo(inicial = true) {
   versoes = novas; versaoAj = aj.data?.versao || 0;
   resumoDono = res0; tParadas = maxT(cols.find(([k]) => k === 'paradas')?.[1] || []);
   dados.ajustes = ajustesDaLinha(aj.data);
+  corte = k; base = foraDaTela(k ? res0 : null, versoes.paradas); dados.arquivadoAte = k;
   return { dados, externo };
 }
 
