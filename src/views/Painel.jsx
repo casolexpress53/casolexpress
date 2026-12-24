@@ -5,6 +5,7 @@ import { definirParceira, useParceira } from '../store.js';
 import { escopos, nomeParceira } from '../parceiras.js';
 import { Delta, Icon, Vazio } from '../ui.jsx';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
+import { CartaoAtrasos } from '../components/Atrasos.jsx';
 import { H2 } from '../components/Recolher.jsx';
 import { useNotasNovas } from '../notas.js';
 import { avisosPeriodo, textoAvisos } from '../relatorios.js';
@@ -144,6 +145,8 @@ export default function Painel({ ir }) {
           </div>
         </div>
       </div>
+
+      <CartaoAtrasos G={G} S={S} emp={emp} mot={mot} ir={ir} />
 
       {!emp && G.empresas.length > 1 && (
         <div className="card" style={{ '--i': 4 }}>

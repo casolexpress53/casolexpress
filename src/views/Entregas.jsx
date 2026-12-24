@@ -4,6 +4,8 @@ import { act, useParceira, useHistorico } from '../store.js';
 import { Chips, Modal, Vazio } from '../ui.jsx';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
 import OpcoesMotorista from '../components/OpcoesMotorista.jsx';
+import Atrasos from '../components/Atrasos.jsx';
+import { emAtraso } from '../pendencias.js';
 import { H2 } from '../components/Recolher.jsx';
 
 const tom = (s) => (s === 'entregue' ? 'ok' : s === 'pendente' ? '' : 'bad');
@@ -12,6 +14,8 @@ export default function Entregas() {
   const { G, S: E, emp } = useParceira();
   const S = useMemo(() => ({ ...E, motoristas: G.motoristas, empresas: G.empresas }), [E, G]);   // paradas só da parceira; motoristas todos (para reatribuir)
   const parc = G.empresas.length > 1 && !emp ? new Map(S.romaneios.map((r) => [r.id, G.empresas.find((e) => e.id === r.empresaId)?.nome])) : null;
+  const [aba, setAba] = useState(() => { try { const v = sessionStorage.getItem('casol_entregas_aba'); sessionStorage.removeItem('casol_entregas_aba'); return v || 'todas'; } catch { return 'todas'; } });   // o Painel abre direto em "Em atraso"
+  const atraso = useMemo(() => emAtraso(E), [E]);
   const [st, setSt] = useState('todas');
   const [rom, setRom] = useState('');
   const [mot, setMot] = useState('');
@@ -34,6 +38,8 @@ export default function Entregas() {
 
   return (
     <div className="stack">
+      <Chips valor={aba} onChange={setAba} opcoes={[['todas', 'Todas as entregas'], ['atraso', 'Em atraso', atraso.total]]} />
+      {aba === 'atraso' ? <Atrasos key={emp} G={G} S={E} emp={emp} atraso={atraso} onAbrir={setSel} /> : (<>
       <div className="card">
         <div className="stack">
           <FiltroPeriodo f={per} onMudar={() => setLim(60)} />
@@ -60,6 +66,7 @@ export default function Entregas() {
         )}
         {lista.length > lim && <div className="row" style={{ justifyContent: 'center', marginTop: 12 }}><button className="btn" onClick={() => setLim(lim + 100)}>Mostrar mais</button></div>}
       </div>
+      </>)}
 
       <Modal aberto={!!parada} fechar={() => setSel(null)} titulo="Detalhe da parada">
         {parada && (

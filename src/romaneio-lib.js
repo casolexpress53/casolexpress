@@ -211,6 +211,9 @@ export function analisar(linhas, S, empresaId, data, escolhas = {}) {
       }
     }
     const gs = [...grupos2.values()];
+    // o pacote voltou para a rota em outro dia: o dia da rota muda, mas o atraso continua contando da primeira saída
+    const saiu = [p.saiuEm, p.carregadoEm && diaBR(p.carregadoEm), diaAtual].filter(Boolean).sort()[0];
+    for (const g of gs) if (saiu < g.dia) g.saiuEm = saiu;
     const igual = gs.length === 1 && gs[0].motoristaId === (p.motoristaId || null) && gs[0].status === p.status && gs[0].dia === diaAtual && (!!p.carregadoEm || !gs[0].carregadoEm);
     if (!igual) atualizacoes.push({ tipo: 'reparticionar', paradaId: id, grupos: gs });
   }

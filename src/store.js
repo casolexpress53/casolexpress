@@ -195,7 +195,7 @@ export const act = {
       if (op.tipo !== 'reparticionar') continue;
       const p = ps.find((x) => x.id === op.paradaId); if (!p) continue;
       const gs = op.grupos, keeper = gs.reduce((a, g) => (g.codigos.length > a.codigos.length ? g : a), gs[0]);   // o maior grupo continua sendo a parada original
-      const estado = (g) => ({ pacotes: g.codigos, motoristaId: g.motoristaId, status: g.status, baixaEm: g.baixaEm, ...(g.carregadoEm ? { carregadoEm: g.carregadoEm } : {}), romaneioId: g.dia && g.dia !== dataDe.get(p.romaneioId) ? romPara(g.dia, false) : p.romaneioId });
+      const estado = (g) => ({ pacotes: g.codigos, motoristaId: g.motoristaId, status: g.status, baixaEm: g.baixaEm, ...(g.carregadoEm ? { carregadoEm: g.carregadoEm } : {}), ...(g.saiuEm ? { saiuEm: g.saiuEm } : {}), romaneioId: g.dia && g.dia !== dataDe.get(p.romaneioId) ? romPara(g.dia, false) : p.romaneioId });
       const novos = gs.filter((g) => g !== keeper).map((g) => ({ ...p, id: uid(), ...estado(g) }));
       ps = [...ps.map((x) => (x.id === p.id ? { ...x, ...estado(keeper) } : x)), ...novos];
     }

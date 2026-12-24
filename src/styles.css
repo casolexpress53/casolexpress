@@ -306,3 +306,14 @@ label.f { display: grid; gap: 6px; font-size: 13px; color: var(--tx2); }
 .tarifa { display: grid; gap: 8px; margin-top: 10px; padding: 12px; border: 1px solid var(--ac); border-radius: 14px; }
 .tarifas { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 .tarifas li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.linha-bt { width: 100%; background: none; border: 0; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.dias-saida { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.dias-saida .tag { font-weight: 500; }
+.atr-n { display: grid; justify-items: end; text-align: right; }
+.atr-n > b { font: italic 800 24px / 1.1 var(--f1); }
+.atr-det { display: grid; gap: 14px; padding: 4px 0 18px 14px; border-left: 2px solid var(--ac); margin-left: 4px; }
+.cods { overflow-wrap: anywhere; }
+.atr-topo { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 16px; align-items: end; margin-bottom: 12px; }
+.atr-painel { display: grid; grid-template-columns: 1fr 1.3fr; gap: 28px; align-items: start; }
+@media (max-width: 820px) { .atr-topo { grid-template-columns: 1fr 1fr; } .atr-painel { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .atr-n { display: flex; align-items: baseline; gap: 8px; flex: 1 1 100%; text-align: left; } }
