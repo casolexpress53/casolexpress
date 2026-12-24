@@ -46,6 +46,12 @@ export function escopo(S, empresaId) {
   por.set(empresaId, out);
   return out;
 }
+/* De qual parceira é cada lançamento do caixa: a marcada no lançamento ou a do acerto que o gerou. '' = da empresa toda. */
+export function donoDoLancamento(S) {
+  const por = new Map();
+  for (const a of S.acertos) { const d = donaDoAcerto(S, a); if (a.lancId) por.set(a.lancId, d); for (const c of a.complementos || []) por.set(c.lancId, d); }
+  return (l) => por.get(l.id) || l.empresaId || '';
+}
 /* Todas as parceiras, uma a uma (para somar sem misturar as regras). */
 export const escopos = (S) => (S.escopo || !S.empresas.length ? [S] : S.empresas.map((e) => escopo(S, e.id)));
 export const varias = (S) => !S.escopo && S.empresas.length > 1;

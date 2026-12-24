@@ -38,7 +38,7 @@ const NAV = [
   ['ajustes', 'Ajustes', 'Motoristas, valores e prazos', 'sliders', Ajustes],
 ];
 /* telas em que a parceira do topo separa os números. "Todas" mostra a operação inteira. */
-const COM_PARCEIRA = new Set(['painel', 'romaneio', 'entregas', 'sla', 'comissao']);
+const COM_PARCEIRA = new Set(['painel', 'romaneio', 'entregas', 'sla', 'comissao', 'caixa']);
 
 function SeletorParceira({ aba }) {
   const { G, emp } = useParceira();

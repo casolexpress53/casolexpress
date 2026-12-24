@@ -1,3 +1,4 @@
+import { diaBR } from '../hxh.js';
 import { useMemo, useState } from 'react';
 import { temServidor } from '../auth.js';
 import AcessoBox from '../components/AcessoBox.jsx';
@@ -223,6 +224,15 @@ function ValorEmLote({ S, faltam }) {
   );
 }
 
+/* Trocar a tarifa refaz a receita de todos os períodos daquela parceira: confirma antes e guarda qual era. */
+function Tarifa({ x, usada }) {
+  const [n, setN] = useState(0);
+  return <Money key={n} valor={x.tarifa} onChange={(v) => {
+    if (usada && x.tarifa > 0 && !window.confirm(`Mudar o que ${x.nome} paga de ${brl(x.tarifa)} para ${brl(v)} por pacote?\n\nA receita de ${x.nome} será recalculada em TODOS os períodos, inclusive os que já passaram.`)) return setN(n + 1);
+    act.upd('empresas', x.id, { tarifa: v, ...(usada && x.tarifa > 0 ? { tarifaAntes: { valor: x.tarifa, em: new Date().toISOString() } } : {}) });
+  }} />;
+}
+
 export default function Ajustes({ ir }) {
   const S = useStore();
   const multi = S.empresas.length > 1;
@@ -257,7 +267,7 @@ export default function Ajustes({ ir }) {
             return (
               <div className="item" key={x.id} style={{ alignItems: 'end' }}>
                 <label className="f" style={{ flex: '2 1 180px' }}>Nome<Texto valor={x.nome} onSave={(v) => act.upd('empresas', x.id, { nome: v })} /></label>
-                <label className="f" style={{ flex: '1 1 130px' }}>Recebe por pacote<Money valor={x.tarifa} onChange={(v) => act.upd('empresas', x.id, { tarifa: v })} /></label>
+                <label className="f" style={{ flex: '1 1 130px' }}>Recebe por pacote<Tarifa x={x} usada={S.romaneios.some((r) => r.empresaId === x.id)} />{x.tarifaAntes && <span className="small muted">Antes {brl(x.tarifaAntes.valor)}, mudou em {dataBR(diaBR(x.tarifaAntes.em))}</span>}</label>
                 <label className="f" style={{ flex: '1 1 100px' }}>Prazo (dias)<input className="inp" type="number" min="0" max="30" value={x.prazoDias} onChange={(ev) => act.upd('empresas', x.id, { prazoDias: Math.max(0, Number(ev.target.value) || 0) })} /></label>
                 {multi && <label className="row small" style={{ flex: '1 1 190px', paddingBottom: 12 }}><input type="checkbox" checked={usaDesconto(x)} onChange={(ev) => act.upd('empresas', x.id, { descontoMeta: ev.target.checked })} /> Usar o desconto por meta do dia</label>}
                 <button className="btn sm danger" disabled={comRom} title={comRom ? 'Tem romaneios importados' : ''} onClick={() => window.confirm(`Remover a parceira ${x.nome}?`) && act.del('empresas', x.id)} aria-label={`Remover ${x.nome}`}><Icon n="x" size={14} /></button>
