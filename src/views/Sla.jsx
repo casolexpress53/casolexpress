@@ -4,7 +4,7 @@ import { brl, dataBR, num, PERIODOS, periodo } from '../lib.js';
 import { descontoAtraso, regraAtraso, resumoMeta } from '../atraso.js';
 import { avaliarSla, METRICAS_SLA, STATUS_SLA, temAlgumaMeta } from '../sla.js';
 import { act, souDono, useHistorico, useParceira } from '../store.js';
-import { Chips, Icon, Vazio } from '../ui.jsx';
+import { Aviso, Chips, Icon, Vazio } from '../ui.jsx';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
 import AtrasoDias from '../components/AtrasoDias.jsx';
 import { gerarPdf } from '../pdf.js';
@@ -69,7 +69,12 @@ function Reporte({ ir }) {
   const { G, S, Ss, todas } = useParceira();
   const parc = todas ? 'Todas' : G.empresas.length > 1 ? S.empresas[0]?.nome : '';
   const hoje = hojeBRT();
-  const ultimo = useMemo(() => S.romaneios.map((r) => r.data).filter((d) => d <= hoje).sort().pop() || hoje, [S.romaneios, hoje]);
+  const ultimo = useMemo(() => {   // abre no último dia em que alguém carregou; pacote ainda sem motorista (na base) não conta como dia carregado
+    const com = new Set(); for (const p of S.paradas) if (p.motoristaId) com.add(p.romaneioId);
+    const dias = S.romaneios.filter((r) => r.data <= hoje), ult = (l) => l.reduce((m, r) => (r.data > m ? r.data : m), '');
+    return ult(dias.filter((r) => com.has(r.id))) || ult(dias) || hoje;
+  }, [S.romaneios, S.paradas, hoje]);
+  const naBase = useMemo(() => { const ids = new Set(S.romaneios.filter((r) => r.data > ultimo && r.data <= hoje).map((r) => r.id)); return S.paradas.reduce((t, p) => t + (!p.motoristaId && ids.has(p.romaneioId) ? p.pacotes.length : 0), 0); }, [S.romaneios, S.paradas, ultimo, hoje]);
   const [modo, setModo] = useState('dia');
   const [dia, setDia] = useState('');
   const [de, setDe] = useState('');
@@ -105,7 +110,8 @@ function Reporte({ ir }) {
         {modo === 'datas' && <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}><label className="f">De<input className="inp" type="date" value={de || P.ini} max={ate || hoje} onChange={(e) => setDe(e.target.value)} /></label><label className="f">Até<input className="inp" type="date" value={ate || P.fim} min={de || undefined} max={hoje} onChange={(e) => setAte(e.target.value)} /></label></div>}
         {modo === 'dia' && <label className="row" style={{ gap: 8 }}><span className="small muted">Dia carregado</span><input className="inp" type="date" value={dia || ultimo} max={hoje} onChange={(e) => setDia(e.target.value)} /></label>}
       </div>
-      {avisos.length > 0 && <div className="card" role="status" style={{ padding: 12, borderColor: 'var(--ac)', marginBottom: 12 }}><b className="small">Atenção: o que está fora dos números</b><ul className="small" style={{ margin: '6px 0 0 18px', padding: 0 }}>{avisos.map((x) => <li key={x}>{x}</li>)}</ul></div>}
+      {naBase > 0 && modo === 'dia' && P.ini === ultimo && <p className="small" role="status" style={{ marginBottom: 12 }}><b>{num(naBase)} pacote(s) mais recentes ainda estão sem motorista</b> e não entram aqui até alguém carregar. <button className="btn sm" onClick={() => ir?.('romaneio')}>Distribuir</button></p>}
+      {avisos.length > 0 && <div className="card" role="status" style={{ padding: 12, borderColor: 'var(--ac)', marginBottom: 12 }}><b className="small">Atenção: o que está fora dos números</b><ul className="small" style={{ margin: '6px 0 0 18px', padding: 0 }}>{avisos.map((x) => <Aviso key={x} texto={x} />)}</ul></div>}
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}><button className="btn sm" onClick={pdfSla}><Icon n="print" size={16} /> SLA do período (PDF)</button><button className="btn sm" onClick={pdfDescontos}><Icon n="print" size={16} /> Descontos por dia (PDF)</button></div>
       {S.ajustes.reducaoAtraso?.ativo ? null : <p className="small muted">O desconto por meta do dia está <b>desligado</b>{parc && !todas ? ` para ${parc}` : ''}. Ligue em Ajustes{parc && !todas ? ' → Parceiras' : ' → Desconto por meta do dia'}.</p>}
       {semPrazo && <p className="small muted">Prazo por cidade ainda não cadastrado: todas as cidades contam como D + 0 (vence no dia do carregamento). <button className="btn sm" onClick={() => ir?.('ajustes')}>Cadastrar prazos</button></p>}
@@ -119,7 +125,7 @@ function Reporte({ ir }) {
         <div className="card"><div className="k-l">🎯 Meta do dia{regraG ? ` (${regraG.metaPct ?? 95}% até ${regraG.hora})` : ''}</div><div className="k-v">{regraG ? num(pont.ab) : '—'}</div><div className="k-s">{regraG ? `dia(s) abaixo da meta${pont.desc > 0 ? ` · − ${brl(pont.desc)}` : ''}` : 'regra desligada'}</div></div>
       </div>
       {linhas.length > 0 && S.motoristas.some((m) => !linhas.find((l) => l.motoristaId === m.id)) && <p className="small muted">Sem pacotes neste período (aparecem zerados nos PDFs): {S.motoristas.filter((m) => !linhas.find((l) => l.motoristaId === m.id)).map((m) => m.nome + (m.ativo === false ? ' (desligado)' : '')).join(', ')}.</p>}
-      {!linhas.length ? <Vazio titulo="Nada carregado" texto="Importe o relatório da plataforma em Romaneio para ver o reporte deste período." /> : (
+      {!linhas.length ? <Vazio titulo="Nada carregado neste período" texto={S.paradas.some((p) => p.motoristaId) ? `O último dia com pacotes carregados por motorista foi ${dataBR(ultimo)}. Escolha essa data, a semana ou o mês.` : 'Importe o relatório da plataforma em Romaneio para ver o reporte deste período.'} /> : (
         <div className="tbl-wrap"><table className="tbl">
           <thead><tr><th>Turno</th><th>Carregamento</th><th>1ª entrega</th><th>Última</th><th>Motorista</th><th className="r">Carregados</th><th className="r">✅ Entregue</th><th className="r">⚠️ Vence hoje</th><th className="r">🕒 No prazo</th><th className="r">🚨 Fora do prazo</th><th className="r">Performance</th><th className="r">🎯 Dias abaixo da meta</th><th className="r">Desconto</th><th>Cidade</th><th>Tempo de entrega</th><th>Dia carregado</th></tr></thead>
           <tbody>{linhas.map((l) => (

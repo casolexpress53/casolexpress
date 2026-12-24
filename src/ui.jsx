@@ -84,3 +84,10 @@ export const Delta = ({ atual, anterior }) => {
   const d = (atual - anterior) / anterior;
   return <span className={d >= 0 ? 'up' : 'down'}>{d >= 0 ? '▲' : '▼'} {Math.abs(Math.round(d * 100))}% vs. período anterior</span>;
 };
+
+/* Aviso com lista comprida de nomes: mostra o resumo e abre a lista ao tocar (no PDF sai completo). */
+export function Aviso({ texto }) {
+  const i = texto.indexOf(': ', texto.search(/sem pacotes|SEM VALOR|desligados/) + 1), n = texto.split(', ').length;
+  if (n <= 6 || i < 0) return <li>{texto}</li>;
+  return <li><details><summary>{n} · {texto.slice(0, i)}. Ver nomes</summary>{texto.slice(i + 2)}</details></li>;
+}

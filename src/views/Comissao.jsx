@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { addDias, janelaMes, mesAnteriorYM, MESES, brl, centavos, dataBR, hoje, metricas, num, quinzena, quinzenaAnterior, quinzenaSeguinte } from '../lib.js';
 import { gerarPdf } from '../pdf.js';
 import { act, souDono, useHistorico, useParceira } from '../store.js';
-import { Chips, Icon, Money, Vazio } from '../ui.jsx';
+import { Aviso, Chips, Icon, Money, Vazio } from '../ui.jsx';
 import AtrasoDias from '../components/AtrasoDias.jsx';
 import { COLUNAS_DESCONTO, linhasDescontosDe } from '../relatorio-meta.js';
 import { avisosPeriodo, grupoAcerto, juntarPartes, ordenarJuntos, partesDe, situacaoAcerto, temMovimento, textoAvisos } from '../relatorios.js';
@@ -168,7 +168,7 @@ export default function Comissao() {
         {avisos.length > 0 && (
           <div className="card" role="status" style={{ padding: 12, borderColor: 'var(--ac)', marginBottom: 12 }}>
             <b className="small">Atenção: o que está fora dos números</b>
-            <ul className="small" style={{ margin: '6px 0 0 18px', padding: 0 }}>{avisos.map((x) => <li key={x}>{x}</li>)}</ul>
+            <ul className="small" style={{ margin: '6px 0 0 18px', padding: 0 }}>{avisos.map((x) => <Aviso key={x} texto={x} />)}</ul>
           </div>
         )}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>

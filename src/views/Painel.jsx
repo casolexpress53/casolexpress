@@ -45,7 +45,7 @@ export default function Painel({ ir }) {
   const saidas30 = fluxoPeriodo(S, addDias(h, -30), h).saidas;
   const folego = saidas30 > 0 ? Math.floor(hoje0 / (saidas30 / 30)) : null;
   const meta = S.ajustes.meta, metaPct = S.ajustes.metaPct || 0;
-  const mes = metricas(S, { ...periodo('mes'), ...f });
+  const mes = metricas(G, { ...periodo('mes'), ...f });     // a meta do mês é da empresa toda
   const dias = Array.from({ length: 14 }, (_, i) => addDias(h, i - 13));
   const topo = Math.max(...dias.map((d) => dias14[d] || 0), 1);
 
@@ -84,7 +84,7 @@ export default function Painel({ ir }) {
         <div className="card" style={{ borderColor: 'var(--ac)' }} role="status">
           <div className="row between" style={{ flexWrap: 'wrap', gap: 10 }}>
             <div>
-              <div className="k-l">Notas fiscais</div>
+              <div className="k-l">Notas fiscais{G.empresas.length > 1 ? ' · todas as parceiras' : ''}</div>
               <b style={{ font: 'italic 800 22px var(--f1)' }}>{nf.n} nota{nf.n > 1 ? 's' : ''} nova{nf.n > 1 ? 's' : ''} dos motoristas</b>
               <div className="small muted">{nf.ultimas.slice(0, 3).map((n) => n.motorista).filter((x, i, a) => a.indexOf(x) === i).join(', ')}{nf.n > 3 ? ' e outros' : ''}</div>
             </div>
@@ -106,9 +106,16 @@ export default function Painel({ ir }) {
 
       <div className="grid g21">
         <div className="card" style={{ '--i': 1 }}>
-          <div className="k-l">Saldo previsto em 30 dias</div>
-          <div className="k-v big">{brl(prev30)}</div>
-          <div className="row small"><span className="pill">Hoje em conta {brl(hoje0)}</span><span className={`pill ${fluxo.resultado < 0 ? 'down' : ''}`}>Resultado do período {brl(fluxo.resultado)}</span></div>
+          {emp && G.empresas.length > 1 ? (<>     {/* saldo e caixa são da empresa toda: dentro de uma parceira aparece só o que é dela */}
+            <div className="k-l">{nomeParceira(G, emp)} · quanto fica no período</div>
+            <div className="k-v big">{M.semTarifa ? '—' : brl(sobra)}</div>
+            <div className="row small"><span className="pill">{M.semTarifa ? `Falta informar quanto ${nomeParceira(G, emp)} paga por pacote` : `Ela paga ${brl(M.receita)}`}</span><span className="pill">Motoristas {brl(custo.total)}</span></div>
+            <p className="small muted" style={{ marginTop: 10 }}>Saldo e caixa são da empresa toda. <button className="btn sm" onClick={() => definirParceira('')}>Ver em Todas</button></p>
+          </>) : (<>
+            <div className="k-l">Saldo previsto em 30 dias</div>
+            <div className="k-v big">{brl(prev30)}</div>
+            <div className="row small"><span className="pill">Hoje em conta {brl(hoje0)}</span><span className={`pill ${fluxo.resultado < 0 ? 'down' : ''}`}>Resultado do período {brl(fluxo.resultado)}</span></div>
+          </>)}
           <p className="k-l" style={{ margin: '18px 0 8px' }}>Pacotes entregues por dia (14 dias)</p>
           <div className="bars" role="img" aria-label="Pacotes entregues por dia nos últimos 14 dias">
             {dias.map((d, i) => (<div key={d} className={`bar${i === 13 ? ' hi' : ''}`} title={`${dataBR(d)}: ${dias14[d] || 0}`}><i style={{ height: `${((dias14[d] || 0) / topo) * 100}%` }} /><span>{d.slice(8)}</span></div>))}
@@ -154,7 +161,7 @@ export default function Painel({ ir }) {
         <div className="card" style={{ '--i': 4 }}><div className="k-l">Entregas no prazo</div><div className="k-v">{M.entregues ? pct(noPrazo) : '—'}</div><div className="k-s">{num(M.foraPrazo)} pacote(s) fora do prazo</div></div>
         <div className="card" style={{ '--i': 5 }}><div className="k-l">Ocorrências</div><div className="k-v">{total ? pct(ocorr) : '—'}</div><div className="k-s">Ausente, recusado, avaria, endereço errado e reagendar.</div></div>
         <div className="card" style={{ '--i': 6 }}><div className="k-l">Custo por pacote</div><div className="k-v">{M.entregues ? brl(Math.round(custoPct)) : '—'}</div><div className="k-s">{emp ? 'Só comissões ÷ pacotes entregues (as despesas são da empresa toda).' : 'Comissões e despesas pagas ÷ pacotes entregues.'}</div></div>
-        <div className="card" style={{ '--i': 7 }}><div className="k-l">Fôlego de caixa</div><div className="k-v">{folego === null ? '—' : `${folego} dias`}</div><div className="k-s">{saidas30 ? `No ritmo de saída dos últimos 30 dias (${brl(Math.round(saidas30 / 30))} por dia).` : 'Sem saídas nos últimos 30 dias.'}</div></div>
+        {!(emp && G.empresas.length > 1) && <div className="card" style={{ '--i': 7 }}><div className="k-l">Fôlego de caixa</div><div className="k-v">{folego === null ? '—' : `${folego} dias`}</div><div className="k-s">{saidas30 ? `No ritmo de saída dos últimos 30 dias (${brl(Math.round(saidas30 / 30))} por dia).` : 'Sem saídas nos últimos 30 dias.'}</div></div>}
       </div>
 
       <div className="grid g2">
@@ -170,6 +177,7 @@ export default function Painel({ ir }) {
         </div>
         <div className="card" style={{ '--i': 9 }}>
           <H2>Meta do mês</H2>
+          {emp && G.empresas.length > 1 && <p className="small muted">Da empresa toda, somando as parceiras.</p>}
           {meta > 0 || metaPct > 0 ? (<>
             {meta > 0 && (<>
               <p className="sub">{num(mes.entregues)} de {num(meta)} pacotes · dia {Number(h.slice(8))}</p>
