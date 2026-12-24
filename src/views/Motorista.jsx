@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { acertoQuinzena, brl, dataBR, diaLocal, horaLocal, hoje, num, OCORRENCIAS, quinzena, quinzenaAnterior, STATUS } from '../lib.js';
-import { act, useStore } from '../store.js';
+import { act, useParceira, useStore } from '../store.js';
 import { donaDoAcerto, escopo } from '../parceiras.js';
 import { temServidor } from '../auth.js';
 import { avaliarSla, STATUS_SLA } from '../sla.js';
@@ -175,12 +175,13 @@ function MinhasMetas({ m, S, h }) {
 }
 
 export default function Motorista({ modo = 'dono', motoristaId }) {
-  const S = useStore();
+  const G = useStore(), { S: daParceira } = useParceira();
+  const S = modo === 'dono' ? daParceira : G;      // no "Ver como", só os motoristas e pacotes da operação escolhida no topo
   const [ver, setVer] = useState(motoristaId || '');
   const [aba, setAba] = useState('rota');
   const [lim, setLim] = useState(8);
   const [ocor, setOcor] = useState(null);
-  const id = modo === 'motorista' ? motoristaId || S.motoristas[0]?.id : ver || S.motoristas[0]?.id;   // no login do motorista o estado só tem ele mesmo
+  const id = modo === 'motorista' ? motoristaId || S.motoristas[0]?.id : S.motoristas.find((x) => x.id === ver)?.id || S.motoristas[0]?.id;   // no login do motorista o estado só tem ele mesmo
   const m = S.motoristas.find((x) => x.id === id);
   const h = hoje();
 

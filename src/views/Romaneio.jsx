@@ -6,6 +6,7 @@ import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx
 import { linhasExemplo } from '../seed.js';
 import { act, buscarHistorico, getState, useParceira } from '../store.js';
 import { Icon, Vazio } from '../ui.jsx';
+import OpcoesMotorista from '../components/OpcoesMotorista.jsx';
 import QuemE from '../components/QuemE.jsx';
 import { H2 } from '../components/Recolher.jsx';
 
@@ -47,7 +48,7 @@ function Vinculos({ lista, motoristas, empresa, onEscolher }) {
       {novos.length > 0 && <section>
         <h3>Novos ({novos.length})</h3>
         <p>Ninguém cadastrado com nome parecido. Use <b>Cadastrar</b> para já informar o valor por pacote. Quem você não abrir é cadastrado ao importar, sem valor (preencha depois em Ajustes → Motoristas, senão o acerto pode sair R$ 0,00).</p>
-        <div className="list rolagem">{novos.map((f) => <div className="item" key={f.chave}>{quem(f)}{abrir(f, 'Cadastrar')}</div>)}</div>
+        <div className="list rolagem">{novos.map((f) => <div className="item" key={f.chave}>{quem(f, f.deOutra?.length ? <><br /><span className="muted">Parecido com {f.deOutra.slice(0, 2).map((m) => m.nome).join(' e ')}, de outra operação. Se for a mesma pessoa, toque em Cadastrar e escolha em “Já cadastrado”.</span></> : null)}{abrir(f, 'Cadastrar')}</div>)}</div>
       </section>}
       {atual && <QuemE key={aberto} f={atual} motoristas={motoristas} empresa={empresa} onFechar={() => setAberto('')} onEscolher={(id) => { setAberto(''); onEscolher(aberto, id); }} />}
     </div>
@@ -197,7 +198,7 @@ export default function Romaneio() {
             <div className="item" key={c}>
               <span><b>{c}</b> <span className="muted">· {n} parada(s)</span></span>
               <select className="sel" style={{ width: 190 }} defaultValue="" onChange={(e) => e.target.value && act.distribuir(c, e.target.value, emp)} aria-label={`Motorista para ${c}`}>
-                <option value="">Escolher motorista…</option>{G.motoristas.filter((m) => m.ativo !== false).map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                <option value="">Escolher motorista…</option><OpcoesMotorista G={G} S={S} />
               </select>
             </div>
           ))}

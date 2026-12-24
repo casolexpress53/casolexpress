@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { num } from '../lib.js';
 import { chaveNome } from '../romaneio-lib.js';
-import { principalId } from '../parceiras.js';
+import { escopo, principalId } from '../parceiras.js';
 import { act, getState } from '../store.js';
 import { Chips, Icon, Modal, Money } from '../ui.jsx';
 
@@ -12,9 +12,9 @@ export default function QuemE({ f, motoristas, empresa, onEscolher, onFechar }) 
   const [modo, setModo] = useState(f.estado === 'novo' || !motoristas.length ? 'novo' : 'lista');
   const [busca, setBusca] = useState('');
   const [m, setM] = useState({ nome: f.nome, tipo: 'pacote', valor: 0 });
-  const b = chaveNome(busca), sugeridos = new Set(f.talvez.map((x) => x.id));
+  const b = chaveNome(busca), sugeridos = new Set([...f.talvez, ...(f.deOutra || [])].map((x) => x.id)), daqui = new Set(escopo(getState(), empresa.id).motoristas.map((x) => x.id));
   const lista = motoristas.filter((x) => x.id !== f.mo?.id && (!b || chaveNome(x.nome).includes(b)))
-    .sort((x, y) => sugeridos.has(y.id) - sugeridos.has(x.id) || (x.ativo === false) - (y.ativo === false) || x.nome.localeCompare(y.nome));
+    .sort((x, y) => sugeridos.has(y.id) - sugeridos.has(x.id) || daqui.has(y.id) - daqui.has(x.id) || (x.ativo === false) - (y.ativo === false) || x.nome.localeCompare(y.nome));
   const jaExiste = motoristas.find((x) => chaveNome(x.nome) === chaveNome(m.nome));
   const cadastrar = (ev) => {
     ev.preventDefault();
@@ -30,7 +30,7 @@ export default function QuemE({ f, motoristas, empresa, onEscolher, onFechar }) 
         {modo === 'lista' ? (<>
           <label className="f">Buscar motorista<input className="inp" type="search" autoFocus value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Digite o nome" /></label>
           <div className="quem-lista">
-            {lista.map((x) => <button type="button" key={x.id} onClick={() => onEscolher(x.id)}><b>{x.nome}</b>{sugeridos.has(x.id) && <span className="tag">Nome parecido</span>}{x.ativo === false && <span className="tag">Desligado</span>}</button>)}
+            {lista.map((x) => <button type="button" key={x.id} onClick={() => onEscolher(x.id)}><b>{x.nome}</b>{sugeridos.has(x.id) && <span className="tag">Nome parecido</span>}{!daqui.has(x.id) && <span className="tag">Outra operação</span>}{x.ativo === false && <span className="tag">Desligado</span>}</button>)}
             {!lista.length && <p className="small muted" role="status">Ninguém cadastrado com esse nome.</p>}
           </div>
           <button type="button" className="btn" onClick={() => { if (busca.trim() && !lista.length) setM({ ...m, nome: busca.trim() }); setModo('novo'); }}><Icon n="plus" size={18} /> Cadastrar novo motorista</button>

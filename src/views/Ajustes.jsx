@@ -1,11 +1,10 @@
-import { diaBR } from '../hxh.js';
 import { useMemo, useState } from 'react';
 import { temServidor } from '../auth.js';
 import AcessoBox from '../components/AcessoBox.jsx';
 import { exemploMeta, PADRAO_VALOR, regraAtraso } from '../atraso.js';
 import { acertoQuinzena, addDias, brl, dataBR, fechamentoAtual, norm, quinzena, quinzenaAnterior, hoje } from '../lib.js';
-import { act, getState, buscarHistorico, definirParceira, recarregar, souDono, TUDO, useStore } from '../store.js';
-import { escopos, nomeParceira, principalId, usaDesconto, valorNaParceira } from '../parceiras.js';
+import { act, getState, buscarHistorico, definirParceira, recarregar, souDono, TUDO, useParceira } from '../store.js';
+import { escopos, nomeParceira, principalId, tarifaCorrigida, tarifaDesde, tarifaSem, usaDesconto, valorNaParceira } from '../parceiras.js';
 import { METRICAS_SLA, MODOS_SLA, regrasEfetivas } from '../sla.js';
 import { Icon, Modal, Money } from '../ui.jsx';
 import { H2 } from '../components/Recolher.jsx';
@@ -224,20 +223,42 @@ function ValorEmLote({ S, faltam }) {
   );
 }
 
-/* Trocar a tarifa refaz a receita de todos os períodos daquela parceira: confirma antes e guarda qual era. */
+/* O que a parceira paga por pacote. Com romaneio importado, mudar o valor pergunta a partir de que dia vale: o passado fica com o preço antigo. */
 function Tarifa({ x, usada }) {
   const [n, setN] = useState(0);
-  return <Money key={n} valor={x.tarifa} onChange={(v) => {
-    if (usada && x.tarifa > 0 && !window.confirm(`Mudar o que ${x.nome} paga de ${brl(x.tarifa)} para ${brl(v)} por pacote?\n\nA receita de ${x.nome} será recalculada em TODOS os períodos, inclusive os que já passaram.`)) return setN(n + 1);
-    act.upd('empresas', x.id, { tarifa: v, ...(usada && x.tarifa > 0 ? { tarifaAntes: { valor: x.tarifa, em: new Date().toISOString() } } : {}) });
-  }} />;
+  const [novo, setNovo] = useState(null);
+  const [desde, setDesde] = useState(hoje());
+  const fim = () => { setNovo(null); setN((k) => k + 1); };
+  const gravar = (patch) => { act.upd('empresas', x.id, patch); fim(); };
+  const h = x.tarifas?.length > 1 ? x.tarifas : [];
+  return (
+    <div style={{ flex: novo === null && !h.length ? '1 1 130px' : '1 1 260px' }}>
+      <label className="f">Recebe por pacote<Money key={n} valor={x.tarifa} onChange={(v) => (usada && x.tarifa > 0 ? (setDesde(hoje()), setNovo(v)) : act.upd('empresas', x.id, tarifaCorrigida(x, v)))} /></label>
+      {novo !== null && (
+        <div className="tarifa" role="group" aria-label={`Novo valor de ${x.nome}`}>
+          <p className="small"><b>{brl(x.tarifa)} → {brl(novo)}.</b> A partir de que dia?</p>
+          <div className="row"><input className="inp" type="date" value={desde} onChange={(e) => setDesde(e.target.value)} aria-label="Vale a partir de" style={{ width: 165 }} />
+            <button className="btn sm ac" disabled={!desde || desde <= (h.at(-1)?.desde || '')} onClick={() => gravar(tarifaDesde(x, novo, desde))}>Salvar a partir deste dia</button></div>
+          {!!desde && desde <= (h.at(-1)?.desde || '') && <p className="small down">Escolha um dia depois de {dataBR(h.at(-1).desde)}, ou desfaça a última mudança.</p>}
+          <p className="small muted">Antes desse dia continua valendo {brl(x.tarifa)}.</p>
+          <div className="row"><button className="btn sm" onClick={() => window.confirm(`Corrigir ${brl(x.tarifa)} para ${brl(novo)}?\n\nUse só se o valor estava errado. A receita de ${x.nome} será recalculada ${h.length ? `desde ${dataBR(h.at(-1).desde)}` : 'em todos os períodos, inclusive os que já passaram'}.`) && gravar(tarifaCorrigida(x, novo))}>O valor antigo estava errado</button><button className="btn sm" onClick={fim}>Cancelar</button></div>
+        </div>
+      )}
+      {h.length > 0 && <ul className="tarifas small" aria-label={`Valores de ${x.nome}`}>{h.map((t, i) => (
+        <li key={t.desde}><span><b>{brl(t.valor)}</b> {t.desde ? `desde ${dataBR(t.desde)}` : 'no começo'}{h[i + 1] ? ` até ${dataBR(addDias(h[i + 1].desde, -1))}` : ''}</span>
+          {i === h.length - 1 && <button className="btn sm" onClick={() => window.confirm(`Desfazer a mudança de ${dataBR(t.desde)}? Volta a valer ${brl(h[i - 1].valor)}.`) && gravar(tarifaSem(x, t.desde))}>Desfazer</button>}</li>
+      ))}</ul>}
+    </div>
+  );
 }
 
 export default function Ajustes({ ir }) {
-  const S = useStore();
-  const multi = S.empresas.length > 1;
+  const { G: S, emp } = useParceira();
+  const multi = S.empresas.length > 1, so = multi ? emp : '';      // so: operação escolhida no topo; a tela mostra só o que é dela
   /* o motorista é um só e pode levar pacotes de qualquer parceira; aqui, em quais ele já leva (e então precisa de valor) */
   const participa = useMemo(() => { const o = new Map(); for (const e of escopos(S)) for (const x of e.motoristas) (o.get(x.id) || o.set(x.id, []).get(x.id)).push(e.escopo); return o; }, [S]);
+  const lista = so ? S.motoristas.filter((x) => participa.get(x.id)?.includes(so)) : S.motoristas;
+  const mostradas = so ? S.empresas.filter((x) => x.id === so) : S.empresas;
   const semValor = (x, id) => x.tipo !== 'fixo' && x.ativo !== false && !(valorNaParceira(S, x, id) > 0) && !(S.ajustes.valorPadrao > 0);
   const faltam = (id) => S.motoristas.filter((x) => (participa.get(x.id) || []).includes(id) && semValor(x, id));
   const [criada, setCriada] = useState('');
@@ -255,19 +276,20 @@ export default function Ajustes({ ir }) {
     a.download = `casol-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); URL.revokeObjectURL(a.href);
   };
 
+  const geral = so ? <p className="small"><b>A regra geral vale para todas as operações.</b> A lista por motorista mostra só os de {nomeParceira(S, so)}{usaDesconto(S.empresas.find((x) => x.id === so)) ? '' : ' (o desconto por meta está desligado nela)'}.</p> : null;
   return (
     <div className="stack">
       {deslM && <DesligarMotorista m={deslM} S={S} ir={ir} onFechar={() => setDeslM(null)} />}
       <div className="card">
-        <H2 id="parceiras">Parceiras ({S.empresas.length})</H2>
-        <p className="sub">Cada parceira cadastrada aqui ganha a sua aba no topo de Painel, Romaneio, Entregas, SLA e Comissão, com pacotes, valores e acertos separados. Para começar, escolha a aba dela em Romaneio e importe a planilha.</p>
+        <H2 id="parceiras">{so ? nomeParceira(S, so) : `Parceiras (${S.empresas.length})`}</H2>
+        <p className="sub">{so ? <>Só o que é de <b>{nomeParceira(S, so)}</b>. Para cadastrar outra parceira, toque em Todas no topo. </> : null}{!so && 'Cada parceira cadastrada aqui ganha a sua aba no topo do sistema, com pacotes, motoristas, valores, acertos e caixa separados. Para começar, escolha a aba dela em Romaneio e importe a planilha.'}</p>
         <div className="list">
-          {S.empresas.map((x) => {
+          {mostradas.map((x) => {
             const comRom = S.romaneios.some((r) => r.empresaId === x.id);
             return (
               <div className="item" key={x.id} style={{ alignItems: 'end' }}>
                 <label className="f" style={{ flex: '2 1 180px' }}>Nome<Texto valor={x.nome} onSave={(v) => act.upd('empresas', x.id, { nome: v })} /></label>
-                <label className="f" style={{ flex: '1 1 130px' }}>Recebe por pacote<Tarifa x={x} usada={S.romaneios.some((r) => r.empresaId === x.id)} />{x.tarifaAntes && <span className="small muted">Antes {brl(x.tarifaAntes.valor)}, mudou em {dataBR(diaBR(x.tarifaAntes.em))}</span>}</label>
+                <Tarifa x={x} usada={S.romaneios.some((r) => r.empresaId === x.id)} />
                 <label className="f" style={{ flex: '1 1 100px' }}>Prazo (dias)<input className="inp" type="number" min="0" max="30" value={x.prazoDias} onChange={(ev) => act.upd('empresas', x.id, { prazoDias: Math.max(0, Number(ev.target.value) || 0) })} /></label>
                 {multi && <label className="row small" style={{ flex: '1 1 190px', paddingBottom: 12 }}><input type="checkbox" checked={usaDesconto(x)} onChange={(ev) => act.upd('empresas', x.id, { descontoMeta: ev.target.checked })} /> Usar o desconto por meta do dia</label>}
                 <button className="btn sm danger" disabled={comRom} title={comRom ? 'Tem romaneios importados' : ''} onClick={() => window.confirm(`Remover a parceira ${x.nome}?`) && act.del('empresas', x.id)} aria-label={`Remover ${x.nome}`}><Icon n="x" size={14} /></button>
@@ -275,50 +297,51 @@ export default function Ajustes({ ir }) {
             );
           })}
         </div>
-        <div className="form" style={{ marginTop: 12 }}>
+        {!so && <div className="form" style={{ marginTop: 12 }}>
           <label className="f">Nova parceira<input className="inp" value={e.nome} onChange={(ev) => { setE({ ...e, nome: ev.target.value }); setCriada(''); }} /></label>
           <label className="f">Recebe por pacote<Money live valor={e.tarifa} onChange={(v) => setE({ ...e, tarifa: v })} /></label>
           <label className="f">Prazo (dias)<input className="inp" type="number" min="0" max="30" value={e.prazoDias} onChange={(ev) => setE({ ...e, prazoDias: Number(ev.target.value) || 0 })} /></label>
           <button className="btn ac" disabled={!e.nome.trim() || S.empresas.some((x) => norm(x.nome) === norm(e.nome))} onClick={() => { const id = act.novaEmpresa({ nome: e.nome.trim(), tarifa: e.tarifa, prazoDias: e.prazoDias }); setCriada(id); setE({ nome: '', tarifa: 0, prazoDias: 1 }); }}><Icon n="plus" size={18} /> Cadastrar parceira</button>
-        </div>
+        </div>}
         {e.nome.trim() && S.empresas.some((x) => norm(x.nome) === norm(e.nome)) && <p className="small down" role="alert" style={{ marginTop: 8 }}>Já existe uma parceira com esse nome.</p>}
         {criada && nomeParceira(S, criada) !== 'Parceira' && <p className="row" role="status" style={{ marginTop: 12 }}><b>A aba {nomeParceira(S, criada)} já está no sistema.</b> <button className="btn sm" onClick={() => { definirParceira(criada); ir?.('romaneio'); }}>Importar a primeira planilha</button></p>}
-        <p className="small muted" style={{ marginTop: 12 }}>“Recebe por pacote” é o que a parceira paga a vocês; sem ele, receita e margem não aparecem no painel. O prazo diz em quantos dias a entrega ainda conta como no prazo.{multi ? ' Ligue o desconto por meta do dia só na parceira em que a entrega é confirmada no sistema (pela planilha ou pela baixa do motorista): sem confirmação, todo dia pareceria abaixo da meta.' : ''}</p>
+        <p className="small muted" style={{ marginTop: 12 }}>“Recebe por pacote” é o que a parceira paga a vocês; sem ele, receita e margem não aparecem no painel. Quando o valor mudar, digite o novo e escolha a data: o que passou fica com o antigo. O prazo diz em quantos dias a entrega ainda conta como no prazo.{multi ? ' Ligue o desconto por meta do dia só na parceira em que a entrega é confirmada no sistema (pela planilha ou pela baixa do motorista): sem confirmação, todo dia pareceria abaixo da meta.' : ''}</p>
       </div>
 
       <div className="card">
-        <H2>Motoristas ({S.motoristas.length})</H2>
-        <p className="sub">Quanto cada um recebe. Fixos têm salário mensal (a quinzena paga metade). Os demais recebem por pacote entregue; deixe em branco para usar o valor padrão.{multi ? ' O cadastro é um só: o mesmo motorista pode levar pacotes de várias parceiras, com um valor para cada uma.' : ''}</p>
-        <label className="f" style={{ maxWidth: 320 }}>Valor padrão por pacote entregue (motoristas)<Money valor={S.ajustes.valorPadrao} onChange={(v) => act.ajustes({ valorPadrao: v })} /></label>
-        {multi && <ValorEmLote S={S} faltam={faltam} />}
+        <H2>Motoristas{so ? ` · ${nomeParceira(S, so)}` : ''} ({lista.length})</H2>
+        <p className="sub">Quanto cada um recebe. Fixos têm salário mensal (a quinzena paga metade). Os demais recebem por pacote entregue; deixe em branco para usar o valor padrão.{so ? ` Os valores daqui valem só para ${nomeParceira(S, so)}: mudar aqui não mexe nas outras.` : multi ? ' Cada um aparece com o valor da operação em que trabalha. Para ver uma por vez, escolha no topo.' : ''}</p>
+        {!so && <label className="f" style={{ maxWidth: 320 }}>Valor padrão por pacote entregue (motoristas)<Money valor={S.ajustes.valorPadrao} onChange={(v) => act.ajustes({ valorPadrao: v })} /></label>}
+        {multi && <ValorEmLote key={so} S={{ empresas: mostradas }} faltam={faltam} />}
         <div className="list">
-          {S.motoristas.map((x) => (
+          {lista.map((x) => (
             <div className="item" key={x.id} style={{ alignItems: 'end' }}>
               <label className="f" style={{ flex: '2 1 200px' }}>Nome<Texto valor={x.nome} onSave={(v) => act.upd('motoristas', x.id, { nome: v })} /></label>
               <label className="f" style={{ flex: '1 1 130px' }}>Tipo<select className="sel" value={x.tipo} onChange={(ev) => act.upd('motoristas', x.id, { tipo: ev.target.value })}><option value="pacote">Por pacote</option><option value="fixo">Fixo (mensal)</option></select></label>
               {x.tipo === 'fixo' ? <label className="f" style={{ flex: '1 1 130px' }}>Salário mensal<Money valor={x.valor} onChange={(v) => act.upd('motoristas', x.id, { valor: v })} /></label>
                 : !multi ? <label className="f" style={{ flex: '1 1 130px' }}>Por pacote<Money valor={x.valor} onChange={(v) => act.upd('motoristas', x.id, { valor: v })} /></label>
-                  : S.empresas.map((p) => <label className="f" key={p.id} style={{ flex: '1 1 110px' }}>Por pacote · {p.nome}<Money valor={valorNaParceira(S, x, p.id)} onChange={(v) => act.valorMotorista(x.id, p.id, v)} /></label>)}
-              {(participa.get(x.id) || []).some((id) => semValor(x, id)) && <span className="tag bad" title="Sem valor por pacote o acerto sai R$ 0,00">Sem valor{multi ? ` em ${participa.get(x.id).filter((id) => semValor(x, id)).map((id) => nomeParceira(S, id)).join(', ')}` : ' por pacote'}</span>}
+                  : mostradas.filter((p) => so || (participa.get(x.id) || []).includes(p.id)).map((p) => <label className="f" key={p.id} style={{ flex: '1 1 110px' }}>Por pacote · {p.nome}<Money valor={valorNaParceira(S, x, p.id)} onChange={(v) => act.valorMotorista(x.id, p.id, v)} /></label>)}
+              {(participa.get(x.id) || []).some((id) => (!so || id === so) && semValor(x, id)) && <span className="tag bad" title="Sem valor por pacote o acerto sai R$ 0,00">Sem valor{multi ? ` em ${participa.get(x.id).filter((id) => (!so || id === so) && semValor(x, id)).map((id) => nomeParceira(S, id)).join(', ')}` : ' por pacote'}</span>}
               {x.ativo === false && <span className="tag">{x.desligadoEm ? `Desligado em ${dataBR(x.desligadoEm)}` : 'Inativo'}</span>}
               {x.ativo === false ? <button className="btn sm" onClick={() => act.upd('motoristas', x.id, { ativo: true, desligadoEm: null })}>Reativar</button> : <button className="btn sm" onClick={() => setDeslM(x)}>Desligar</button>}
               {temServidor && souDono() && <AcessoBox tipo="motorista" item={x} aoMudar={recarregar} />}
-              <button className="btn sm danger" onClick={() => window.confirm(`Remover ${x.nome}? As paradas dele ficam sem motorista.`) && (act.del('motoristas', x.id), S.paradas.filter((p) => p.motoristaId === x.id).forEach((p) => act.upd('paradas', p.id, { motoristaId: null })))} aria-label={`Remover ${x.nome}`}><Icon n="x" size={14} /></button>
+              <button className="btn sm danger" disabled={!!so && participa.get(x.id).length > 1} title={so && participa.get(x.id).length > 1 ? 'Também trabalha em outra operação: remover aqui apagaria de lá' : ''} onClick={() => window.confirm(`Remover ${x.nome}? As paradas dele ficam sem motorista.`) && (act.del('motoristas', x.id), S.paradas.filter((p) => p.motoristaId === x.id).forEach((p) => act.upd('paradas', p.id, { motoristaId: null })))} aria-label={`Remover ${x.nome}`}><Icon n="x" size={14} /></button>
             </div>
           ))}
         </div>
         <div className="form" style={{ marginTop: 12 }}>
           <label className="f">Novo motorista<input className="inp" value={m.nome} onChange={(ev) => setM({ ...m, nome: ev.target.value })} /></label>
           <label className="f">Tipo<select className="sel" value={m.tipo} onChange={(ev) => setM({ ...m, tipo: ev.target.value })}><option value="pacote">Por pacote</option><option value="fixo">Fixo (mensal)</option></select></label>
-          <label className="f">{m.tipo === 'fixo' ? 'Salário mensal' : multi ? `Por pacote · ${nomeParceira(S, principalId(S))}` : 'Por pacote'}<Money live valor={m.valor} onChange={(v) => setM({ ...m, valor: v })} /></label>
-          {multi && m.tipo !== 'fixo' && S.empresas.filter((p) => p.id !== principalId(S)).map((p) => <label className="f" key={p.id}>Por pacote · {p.nome}<Money live valor={m.valores?.[p.id] || 0} onChange={(v) => setM({ ...m, valores: { ...m.valores, [p.id]: v } })} /></label>)}
-          <button className="btn ac" disabled={!m.nome.trim() || !!jaExiste} onClick={() => { const valores = m.tipo === 'fixo' ? {} : Object.fromEntries(Object.entries(m.valores || {}).filter(([, v]) => v > 0)); act.add('motoristas', { nome: m.nome.trim(), tipo: m.tipo, valor: m.valor, ativo: true, ...(Object.keys(valores).length ? { valores } : {}) }); setM({ nome: '', tipo: 'pacote', valor: 0 }); }}><Icon n="plus" size={18} /> Adicionar</button>
+          <label className="f">{m.tipo === 'fixo' ? 'Salário mensal' : multi ? `Por pacote · ${nomeParceira(S, so || principalId(S))}` : 'Por pacote'}<Money live valor={m.valor} onChange={(v) => setM({ ...m, valor: v })} /></label>
+          {multi && !so && m.tipo !== 'fixo' && S.empresas.filter((p) => p.id !== principalId(S)).map((p) => <label className="f" key={p.id}>Por pacote · {p.nome}<Money live valor={m.valores?.[p.id] || 0} onChange={(v) => setM({ ...m, valores: { ...m.valores, [p.id]: v } })} /></label>)}
+          <button className="btn ac" disabled={!m.nome.trim() || !!jaExiste} onClick={() => { const fora = so && so !== principalId(S), porPac = fora && m.tipo !== 'fixo'; const valores = m.tipo === 'fixo' ? {} : porPac ? (m.valor > 0 ? { [so]: m.valor } : {}) : Object.fromEntries(Object.entries(so ? {} : m.valores || {}).filter(([, v]) => v > 0)); act.add('motoristas', { nome: m.nome.trim(), tipo: m.tipo, valor: porPac ? 0 : m.valor, ativo: true, ...(fora ? { origem: so } : {}), ...(Object.keys(valores).length ? { valores } : {}) }); setM({ nome: '', tipo: 'pacote', valor: 0 }); }}><Icon n="plus" size={18} /> Adicionar</button>
         </div>
-        {jaExiste && <p className="small down" role="alert" style={{ marginTop: 8 }}>{jaExiste.nome} já está cadastrado{jaExiste.ativo === false ? ' (desligado: use Reativar)' : ''}. Não precisa cadastrar de novo: ele pode levar pacotes de todas as parceiras.</p>}
+        {jaExiste && <p className="small down" role="alert" style={{ marginTop: 8 }}>{jaExiste.nome} já está cadastrado{jaExiste.ativo === false ? ' (desligado: use Reativar)' : ''}{so && !participa.get(jaExiste.id)?.includes(so) ? <> em outra operação. <button className="btn sm" onClick={() => { act.upd('motoristas', jaExiste.id, { valores: { ...jaExiste.valores, [so]: m.valor || 0 } }); setM({ nome: '', tipo: 'pacote', valor: 0 }); }}>Usar também em {nomeParceira(S, so)}</button></> : '. Não precisa cadastrar de novo.'}</p>}
       </div>
 
       <div className="card">
         <H2>Metas de SLA dos motoristas</H2>
+        {geral}
         <p className="sub">As metas acordadas. Deixe em branco o que não for avaliar. A meta padrão vale para todo motorista que não tiver regra própria; a gestão acompanha na aba SLA.</p>
         <div className="form">
           {METRICAS_SLA.map((x) => (
@@ -331,7 +354,7 @@ export default function Ajustes({ ir }) {
         <h3 style={{ font: 'italic 700 16px var(--f1)', textTransform: 'uppercase', margin: '20px 0 4px' }}>Regra de cada motorista</h3>
         {S.motoristas.length === 0 ? <p className="small muted">Cadastre motoristas acima para definir regras por motorista.</p> : (
           <div className="list">
-            {S.motoristas.map((mo) => {
+            {lista.map((mo) => {
               const modo = mo.sla?.modo || 'padrao';
               const setSla = (patch) => act.upd('motoristas', mo.id, { sla: { ...mo.sla, ...patch } });
               const n = regrasEfetivas(S, mo).length;
@@ -369,6 +392,7 @@ export default function Ajustes({ ir }) {
 
       <div className="card">
         <H2 id="reducao-atraso">Desconto por meta do dia</H2>
+        {geral}
         <p className="sub">Todo dia o sistema calcula a <b>performance de cada motorista</b>: pacotes entregues <b>até o horário de corte</b> ÷ pacotes carregados naquele dia (o dia da rota). Se ficar <b>abaixo da meta</b>, desconta o valor em <b>todos os pacotes do dia</b> (todos os carregados naquele dia). Bateu a meta, não desconta nada. O dia só vale depois do horário de corte. O dia e a hora são os de Brasília. Vale para quem é pago por pacote; o salário fixo não muda. O desconto aparece na Comissão, dia por dia.</p>
         <label className="row"><input type="checkbox" checked={!!S.ajustes.reducaoAtraso?.ativo} onChange={(e) => act.ajustes({ reducaoAtraso: { ...S.ajustes.reducaoAtraso, ativo: e.target.checked } })} /> <b>Usar o desconto por meta do dia para todos os motoristas</b></label>
         <CamposAtraso r={S.ajustes.reducaoAtraso} onChange={(r) => act.ajustes({ reducaoAtraso: { ...S.ajustes.reducaoAtraso, ...r } })} />
@@ -386,7 +410,7 @@ export default function Ajustes({ ir }) {
         <p className="small muted">Por padrão, todos seguem a regra acima. Aqui dá para dar uma meta e um desconto próprios a um motorista ou isentá-lo.</p>
         {S.motoristas.length === 0 ? <p className="small muted">Cadastre motoristas acima.</p> : (
           <div className="list">
-            {S.motoristas.map((mo) => {
+            {lista.map((mo) => {
               const ra = mo.reducaoAtraso || {}, modo = ra.modo || 'padrao';
               return (
                 <div className="item" key={mo.id} style={{ alignItems: 'end' }}>

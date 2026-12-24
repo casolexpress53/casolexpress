@@ -3,6 +3,7 @@ import { dataBR, diaLocal, horaLocal, STATUS } from '../lib.js';
 import { act, useParceira, useHistorico } from '../store.js';
 import { Chips, Modal, Vazio } from '../ui.jsx';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
+import OpcoesMotorista from '../components/OpcoesMotorista.jsx';
 import { H2 } from '../components/Recolher.jsx';
 
 const tom = (s) => (s === 'entregue' ? 'ok' : s === 'pendente' ? '' : 'bad');
@@ -39,7 +40,7 @@ export default function Entregas() {
           <Chips valor={st} onChange={(v) => { setSt(v); setLim(60); }} opcoes={[['todas', 'Todas', cont.todas], ...Object.entries(STATUS).map(([k, r]) => [k, r, cont[k]])]} />
           <div className="form">
             <label className="f">Romaneio<select className="sel" value={rom} onChange={(e) => setRom(e.target.value)}><option value="">Todos os romaneios</option>{romsOrd.map((r) => <option key={r.id} value={r.id}>{dataBR(r.data)} · {S.empresas.find((e) => e.id === r.empresaId)?.nome}{r.finalizado ? ' · finalizado' : ''}</option>)}</select></label>
-            <label className="f">Motorista<select className="sel" value={mot} onChange={(e) => setMot(e.target.value)}><option value="">Todos os motoristas</option><option value="_">Sem motorista</option>{S.motoristas.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></label>
+            <label className="f">Motorista<select className="sel" value={mot} onChange={(e) => setMot(e.target.value)}><option value="">Todos os motoristas</option><option value="_">Sem motorista</option>{E.motoristas.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></label>
           </div>
         </div>
       </div>
@@ -65,7 +66,7 @@ export default function Entregas() {
           <div className="stack">
             <div><b>{parada.endereco}</b><p className="muted small">{[parada.bairro, parada.cidade].filter(Boolean).join(' · ')}</p><p className="muted small">{parada.cliente} · {S.empresas.find((e) => e.id === romDe(parada)?.empresaId)?.nome} · romaneio de {dataBR(romDe(parada)?.data)}</p></div>
             <div><p className="k-l">Pacotes ({parada.pacotes.length})</p><p className="small">{parada.pacotes.join(' · ')}</p></div>
-            <label className="f">Motorista<select className="sel" value={parada.motoristaId || ''} onChange={(e) => act.upd('paradas', parada.id, { motoristaId: e.target.value || null })}><option value="">Sem motorista</option>{S.motoristas.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></label>
+            <label className="f">Motorista<select className="sel" value={parada.motoristaId || ''} onChange={(e) => act.upd('paradas', parada.id, { motoristaId: e.target.value || null })}><option value="">Sem motorista</option><OpcoesMotorista G={G} S={E} atual={parada.motoristaId} /></select></label>
             <div><p className="k-l">Situação</p><Chips valor={parada.status} onChange={(v) => (v === 'pendente' ? act.desfazer(parada.id) : act.baixar(parada.id, v, parada.gps))} opcoes={Object.entries(STATUS)} /></div>
             {parada.baixaEm && <p className="small muted">Baixa em {dataBR(diaLocal(parada.baixaEm))} {horaLocal(parada.baixaEm)}{parada.gps && <> · <a href={`https://www.google.com/maps?q=${parada.gps.lat},${parada.gps.lng}`} target="_blank" rel="noreferrer">ver posição</a></>}</p>}
             <div className="row"><button className="btn" onClick={() => setSel(null)}>Fechar</button></div>

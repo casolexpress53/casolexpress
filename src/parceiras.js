@@ -55,3 +55,26 @@ export function donoDoLancamento(S) {
 /* Todas as parceiras, uma a uma (para somar sem misturar as regras). */
 export const escopos = (S) => (S.escopo || !S.empresas.length ? [S] : S.empresas.map((e) => escopo(S, e.id)));
 export const varias = (S) => !S.escopo && S.empresas.length > 1;
+
+/* O que a parceira paga por pacote tem data de início: mudar hoje não mexe no que já passou.
+   empresa.tarifas = [{ desde: '', valor }, { desde: 'AAAA-MM-DD', valor }, …] em ordem; empresa.tarifa = o valor mais novo. Sem histórico, vale empresa.tarifa sempre.
+   O dia que conta é o da rota (data do romaneio), o mesmo das quinzenas. */
+export function tarifaEm(e, data) {
+  if (!e) return 0;
+  let v = e.tarifa || 0;
+  if (e.tarifas?.length) { v = e.tarifas[0].valor; for (const t of e.tarifas) if (t.desde <= data) v = t.valor; }
+  return v;
+}
+/* Novo valor a partir de um dia. */
+export function tarifaDesde(e, valor, desde) {
+  const antes = e.tarifas?.length ? e.tarifas : [{ desde: '', valor: e.tarifa || 0 }];
+  const tarifas = [...antes.filter((t) => t.desde !== desde), { desde, valor }].sort((a, b) => a.desde.localeCompare(b.desde));
+  return { tarifa: tarifas.at(-1).valor, tarifas };
+}
+/* O valor mais novo estava digitado errado: corrige só ele, sem criar um período. */
+export const tarifaCorrigida = (e, valor) => (e.tarifas?.length ? { tarifa: valor, tarifas: e.tarifas.map((t, i) => (i === e.tarifas.length - 1 ? { ...t, valor } : t)) } : { tarifa: valor });
+/* Desfaz uma mudança: o período volta a valer o preço anterior. */
+export function tarifaSem(e, desde) {
+  const l = e.tarifas.filter((t) => t.desde !== desde);
+  return { tarifa: l.at(-1).valor, tarifas: l.length > 1 ? l : [] };
+}

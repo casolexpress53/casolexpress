@@ -3,6 +3,7 @@ import { temServidor } from '../auth.js';
 import { dataBR } from '../lib.js';
 import { fmtTamanho, linkNota, marcarVista, useNotas } from '../notas.js';
 import { Chips, Icon, Vazio } from '../ui.jsx';
+import { useParceira } from '../store.js';
 import { H2 } from '../components/Recolher.jsx';
 import FiltroPeriodo, { useFiltroPeriodo } from '../components/FiltroPeriodo.jsx';
 
@@ -11,7 +12,9 @@ const quando = (iso) => { const d = new Date(iso); return `${dataBR(new Intl.Dat
 /* Dono e equipe: notas fiscais enviadas pelos motoristas. Abrir, baixar e marcar como vista. */
 export default function Notas() {
   const per = useFiltroPeriodo('mes');
-  const { notas, carregando, erro, recarregar } = useNotas({ ini: per.ini, fim: per.fim });
+  const { S, emp } = useParceira();
+  const { notas: todas, carregando, erro, recarregar } = useNotas({ ini: per.ini, fim: per.fim });
+  const notas = useMemo(() => { if (!emp) return todas; const ids = new Set(S.motoristas.map((m) => m.id)); return todas.filter((n) => ids.has(n.motoristaId)); }, [todas, S, emp]);   // só dos motoristas da operação escolhida
   const [st, setSt] = useState('novas');
   const [mot, setMot] = useState('');
   const [msg, setMsg] = useState('');

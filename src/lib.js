@@ -1,6 +1,6 @@
 import { paradasDe, romaneioPor } from './indice.js';
 import { descontoAtraso } from './atraso.js';
-import { escopos } from './parceiras.js';
+import { escopos, tarifaEm } from './parceiras.js';
 /* ---------- formatação e datas ---------- */
 export const brl = (c = 0) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const num = (n = 0) => n.toLocaleString('pt-BR');
@@ -128,7 +128,7 @@ export function metricas(S, { ini, fim, empresaId = '', motoristaId = '' }) {
       o.entregues += n; pm.entregues += n;
       o.porDia[r.data] = (o.porDia[r.data] || 0) + n;
       const e = emp.get(r.empresaId);
-      if (e?.tarifa > 0) o.receita += n * e.tarifa; else o.semTarifa = true;
+      const tar = tarifaEm(e, r.data); if (tar > 0) o.receita += n * tar; else o.semTarifa = true;     // o preço que valia no dia da rota
       const limite = addDias(r.data, e?.prazoDias ?? 1);
       if ((p.baixaEm ? diaLocal(p.baixaEm) : r.data) <= limite) o.noPrazo += n; else o.foraPrazo += n;
     } else if (p.status === 'pendente') {

@@ -38,13 +38,13 @@ const NAV = [
   ['ajustes', 'Ajustes', 'Motoristas, valores e prazos', 'sliders', Ajustes],
 ];
 /* telas em que a parceira do topo separa os números. "Todas" mostra a operação inteira. */
-const COM_PARCEIRA = new Set(['painel', 'romaneio', 'entregas', 'sla', 'comissao', 'caixa']);
+const COM_PARCEIRA = new Set(['painel', 'romaneio', 'entregas', 'sla', 'comissao', 'caixa', 'motorista', 'notas', 'ajustes']);
 
 function SeletorParceira({ aba }) {
   const { G, emp } = useParceira();
   if (!COM_PARCEIRA.has(aba) || G.empresas.length < 2) return null;
   return (
-    <div className="parceiras" role="group" aria-label="Parceira">
+    <div className="parceiras" role="group" aria-label="Operação">
       {[{ id: '', nome: 'Todas' }, ...G.empresas].map((e) => (
         <button key={e.id} type="button" className={emp === e.id ? 'on' : ''} aria-pressed={emp === e.id} onClick={() => definirParceira(e.id)}>{e.nome}</button>
       ))}

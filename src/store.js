@@ -161,7 +161,7 @@ export const act = {
   novaEmpresa: (d) => act.add('empresas', getState().empresas.length ? { ...d, separada: true, descontoMeta: false } : d),
   valorMotorista: (id, empresaId, valor) => {
     const s = getState(), m = s.motoristas.find((x) => x.id === id);
-    if (empresaId === principalId(s)) act.upd('motoristas', id, { valor }); else act.upd('motoristas', id, { valores: { ...m.valores, [empresaId]: valor } });
+    if (empresaId === principalId(s) && m.valores?.[empresaId] == null) act.upd('motoristas', id, { valor }); else act.upd('motoristas', id, { valores: { ...m.valores, [empresaId]: valor } });
   },
 
   baixar: (id, status, gps) => {

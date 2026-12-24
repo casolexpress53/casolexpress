@@ -1,5 +1,6 @@
 import { norm } from './lib.js';
 import { diaBR } from './hxh.js';
+import { escopo } from './parceiras.js';
 
 /*
   Leitura da lista da plataforma (Excel/CSV). Sem depender do nome exato das colunas:
@@ -121,6 +122,7 @@ export function analisar(linhas, S, empresaId, data, escolhas = {}) {
   const porNome = new Map(), porCodigo = new Map();
   for (const x of S.motoristas) { porNome.set(chaveNome(x.nome), x); for (const a of x.apelidos || []) if (!porNome.has(a)) porNome.set(a, x); for (const c of x.codigos || []) porCodigo.set(c, x); }
   const porId = new Map(S.motoristas.map((x) => [x.id, x])), entregadores = new Map();
+  const daqui = new Set(escopo(S, empresaId).motoristas.map((x) => x.id));   // só pergunta "quem é?" entre os motoristas desta parceira
   const quemE = (nomeEnt, codEnt) => {
     const k = chaveNome(nomeEnt);
     let f = entregadores.get(k);
@@ -129,7 +131,7 @@ export function analisar(linhas, S, empresaId, data, escolhas = {}) {
       f = { chave: k, nome: limparNome(nomeEnt), codigos: [], pacotes: 0, mo: null, talvez: [], estado: 'vinculado' };
       if (esc === undefined) {
         f.mo = porCodigo.get(codEnt) || porNome.get(k) || null;
-        if (!f.mo) { const p = parecidos(nomeEnt, S.motoristas); f.mo = p.certo; f.talvez = p.talvez; }
+        if (!f.mo) { const p = parecidos(nomeEnt, S.motoristas); f.mo = p.certo; f.talvez = p.talvez.filter((x) => daqui.has(x.id)); f.deOutra = p.talvez.filter((x) => !daqui.has(x.id)); }
       } else f.mo = porId.get(esc) || null;
       if (!f.mo) f.estado = esc === 'novo' || (esc === undefined && !f.talvez.length) ? 'novo' : 'decidir';
       entregadores.set(k, f);
